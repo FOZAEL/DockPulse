@@ -1,22 +1,23 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json.Nodes;
 using DockPulse.Helpers;
 
 namespace DockPulse.Services;
 
 /// <summary>
-/// Remembers one "working folder" (saved in workfolder.cfg) and opens it in File Explorer, VS Code or a terminal.
+/// Remembers one "working folder" (saved in settings.json) and opens it in File Explorer, VS Code or a terminal.
 /// </summary>
 public sealed class WorkingFolderService
 {
+    private const string SectionName = "workingFolder";
+
     private readonly object _lock = new();
-    private readonly string _configPath;
     private string _folderPath;
 
     public WorkingFolderService()
     {
-        _configPath = DockPulseHelpers.GetSettingsFilePath("workfolder.cfg");
         _folderPath = LoadPath() ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -65,14 +66,7 @@ public sealed class WorkingFolderService
         lock (_lock)
         {
             _folderPath = path;
-            try
-            {
-                File.WriteAllText(_configPath, $"path={path}{Environment.NewLine}");
-            }
-            catch
-            {
-                // Keep the new folder for this session even if it can't be saved
-            }
+            SettingsStore.SetSection(SectionName, BuildSection(path));
         }
 
         Changed?.Invoke();
@@ -210,23 +204,51 @@ public sealed class WorkingFolderService
     private static string QuoteArgument(string path) =>
         path.EndsWith('\\') ? $"\"{path}.\"" : $"\"{path}\"";
 
-    private string? LoadPath()
+    private static JsonObject BuildSection(string path) => new()
     {
+        ["path"] = path,
+    };
+
+    private static string? LoadPath()
+    {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (SettingsStore.TryGetString(section, "path", out string value))
+            {
+                string trimmed = value.Trim();
+                return trimmed.Length > 0 ? trimmed : null;
+            }
+
+            return null;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return null;
+        }
+
         try
         {
-            if (!File.Exists(_configPath))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("workfolder.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return null;
             }
 
-            foreach (string line in File.ReadAllLines(_configPath))
+            string? migrated = null;
+            foreach (string line in File.ReadAllLines(legacyPath))
             {
                 if (line.StartsWith("path=", StringComparison.OrdinalIgnoreCase))
                 {
                     string value = line["path=".Length..].Trim();
-                    return value.Length > 0 ? value : null;
+                    migrated = value.Length > 0 ? value : null;
+                    break;
                 }
             }
+
+            SettingsStore.SetSection(SectionName, BuildSection(migrated ?? string.Empty));
+            return migrated;
         }
         catch
         {

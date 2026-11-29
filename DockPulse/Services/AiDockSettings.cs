@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json.Nodes;
 using DockPulse.Helpers;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 
@@ -14,7 +15,7 @@ public sealed record AiDockDisplay(
     string Subtitle);
 
 /// <summary>
-/// Persists the AI Usage Dock display choice (<c>dock=auto|claude|antigravity|codex</c> in <c>aiusage.cfg</c>)
+/// Persists the AI Usage Dock display choice (<c>dockMode</c> in the <c>aiUsage</c> section of <c>settings.json</c>)
 /// and holds the in-memory Compare Providers window selection (5h vs Weekly).
 /// </summary>
 public sealed class AiDockSettings
@@ -23,14 +24,14 @@ public sealed class AiDockSettings
     public const string AutoLabel = "Tightest limit (auto)";
     public const string CursorUrl = "https://cursor.com/dashboard?tab=usage";
 
+    private const string SectionName = "aiUsage";
+
     private readonly object _lock = new();
-    private readonly string _configPath;
     private string _dockMode;
     private bool _showWeeklyCompare;
 
     public AiDockSettings()
     {
-        _configPath = DockPulseHelpers.GetSettingsFilePath("aiusage.cfg");
         _dockMode = LoadMode();
     }
 
@@ -68,14 +69,7 @@ public sealed class AiDockSettings
         {
             changed = !string.Equals(_dockMode, normalized, StringComparison.Ordinal);
             _dockMode = normalized;
-            try
-            {
-                File.WriteAllText(_configPath, $"dock={normalized}{Environment.NewLine}");
-            }
-            catch
-            {
-                // Keep the new selection for this session even if it can't be saved
-            }
+            SettingsStore.SetSection(SectionName, BuildSection(normalized));
         }
 
         if (changed)
@@ -185,22 +179,46 @@ public sealed class AiDockSettings
             _ => AutoMode,
         };
 
-    private string LoadMode()
+    private static JsonObject BuildSection(string mode) => new()
     {
+        ["dockMode"] = mode,
+    };
+
+    private static string LoadMode()
+    {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            return SettingsStore.TryGetString(section, "dockMode", out string value)
+                ? NormalizeMode(value)
+                : AutoMode;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return AutoMode;
+        }
+
         try
         {
-            if (!File.Exists(_configPath))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("aiusage.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return AutoMode;
             }
 
-            foreach (string line in File.ReadAllLines(_configPath))
+            string migrated = AutoMode;
+            foreach (string line in File.ReadAllLines(legacyPath))
             {
                 if (line.StartsWith("dock=", StringComparison.OrdinalIgnoreCase))
                 {
-                    return NormalizeMode(line["dock=".Length..]);
+                    migrated = NormalizeMode(line["dock=".Length..]);
+                    break;
                 }
             }
+
+            SettingsStore.SetSection(SectionName, BuildSection(migrated));
+            return migrated;
         }
         catch
         {

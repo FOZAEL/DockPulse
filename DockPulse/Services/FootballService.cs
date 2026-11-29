@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using DockPulse.Helpers;
@@ -518,19 +519,59 @@ internal sealed class FootballService : IDisposable
             abbr ?? string.Empty);
     }
 
-    private static string SettingsFile => DockPulseHelpers.GetSettingsFilePath("football.cfg");
+    private const string SectionName = "football";
 
     private void LoadTeams()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (section["teams"] is JsonArray array)
+            {
+                var teams = new List<FootballTeam>();
+                foreach (JsonNode? item in array)
+                {
+                    if (item is not JsonObject obj)
+                    {
+                        continue;
+                    }
+
+                    if (!SettingsStore.TryGetString(obj, "league", out string league) ||
+                        !SettingsStore.TryGetString(obj, "id", out string id) ||
+                        string.IsNullOrWhiteSpace(league) ||
+                        string.IsNullOrWhiteSpace(id) ||
+                        teams.Any(t => t.Id == id))
+                    {
+                        continue;
+                    }
+
+                    SettingsStore.TryGetString(obj, "name", out string name);
+                    SettingsStore.TryGetString(obj, "shortName", out string shortName);
+                    SettingsStore.TryGetString(obj, "abbreviation", out string abbreviation);
+                    teams.Add(new FootballTeam(id, league, name, shortName, abbreviation));
+                }
+
+                _teams = teams;
+            }
+
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(SettingsFile))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("football.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return;
             }
 
             var teams = new List<FootballTeam>();
-            foreach (var line in File.ReadAllLines(SettingsFile))
+            foreach (var line in File.ReadAllLines(legacyPath))
             {
                 if (!line.StartsWith("team=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -545,6 +586,7 @@ internal sealed class FootballService : IDisposable
             }
 
             _teams = teams;
+            SaveTeams();
         }
         catch
         {
@@ -554,18 +596,25 @@ internal sealed class FootballService : IDisposable
 
     private void SaveTeams()
     {
-        try
+        var teams = Teams;
+        var array = new JsonArray();
+        foreach (var t in teams)
         {
-            var teams = Teams;
-            File.WriteAllLines(SettingsFile, teams.Select(t =>
-                $"team={t.League}|{t.Id}|{Clean(t.Name)}|{Clean(t.ShortName)}|{Clean(t.Abbreviation)}"));
-        }
-        catch
-        {
-            // Ignore write errors
+            array.Add((JsonNode)new JsonObject
+            {
+                ["league"] = t.League,
+                ["id"] = t.Id,
+                ["name"] = t.Name,
+                ["shortName"] = t.ShortName,
+                ["abbreviation"] = t.Abbreviation,
+            });
         }
 
-        static string Clean(string value) => value.Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
+        var section = new JsonObject
+        {
+            ["teams"] = array,
+        };
+        SettingsStore.SetSection(SectionName, section);
     }
 
     private void RaiseChanged()

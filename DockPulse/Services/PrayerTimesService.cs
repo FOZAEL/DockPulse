@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Microsoft.CommandPalette.Extensions.Toolkit;
+using System.Text.Json.Nodes;
+using DockPulse.Helpers;
 
 namespace DockPulse.Services;
 
@@ -215,8 +216,9 @@ public sealed class PrayerTimesService
         new("melbourne", "Melbourne", "Australia", -37.8136, 144.9631, "AUS Eastern Standard Time", "mwl", AsrJuristicSchool.Standard),
     ];
 
+    private const string SectionName = "prayer";
+
     private readonly object _configLock = new();
-    private readonly string _configPath;
 
     private PrayerRegion _selectedRegion;
     private PrayerCalculationMethod _selectedMethod;
@@ -228,8 +230,6 @@ public sealed class PrayerTimesService
 
     public PrayerTimesService()
     {
-        _configPath = GetConfigPath();
-
         _selectedRegion = DetectDefaultRegion();
         _selectedMethod = FindMethod(_selectedRegion.DefaultMethodId);
         _selectedAsrSchool = _selectedRegion.DefaultAsrSchool;
@@ -722,34 +722,65 @@ public sealed class PrayerTimesService
     private static PrayerCalculationMethod FindMethod(string methodId) =>
         Methods.FirstOrDefault(m => string.Equals(m.Id, methodId, StringComparison.OrdinalIgnoreCase)) ?? Methods[0];
 
-    private static string GetConfigPath()
-    {
-        try
-        {
-            string dir = Utilities.BaseSettingsPath("DockPulse");
-            Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "prayer.cfg");
-        }
-        catch
-        {
-            string fallback = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DockPulse");
-            Directory.CreateDirectory(fallback);
-            return Path.Combine(fallback, "prayer.cfg");
-        }
-    }
-
     private void LoadConfig()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (SettingsStore.TryGetString(section, "region", out string regionId))
+            {
+                var region = Regions.FirstOrDefault(r => string.Equals(r.Id, regionId, StringComparison.OrdinalIgnoreCase));
+                if (region is not null)
+                {
+                    _selectedRegion = region;
+                    _selectedMethod = FindMethod(region.DefaultMethodId);
+                    _selectedAsrSchool = region.DefaultAsrSchool;
+                }
+            }
+
+            if (SettingsStore.TryGetString(section, "method", out string methodId))
+            {
+                var method = Methods.FirstOrDefault(m => string.Equals(m.Id, methodId, StringComparison.OrdinalIgnoreCase));
+                if (method is not null)
+                {
+                    _selectedMethod = method;
+                }
+            }
+
+            if (SettingsStore.TryGetString(section, "asr", out string asr) &&
+                Enum.TryParse<AsrJuristicSchool>(asr, ignoreCase: true, out var parsedSchool) &&
+                Enum.IsDefined(parsedSchool))
+            {
+                _selectedAsrSchool = parsedSchool;
+            }
+
+            if (SettingsStore.TryGetBool(section, "notifications", out bool parsedNotifications))
+            {
+                _notificationsEnabled = parsedNotifications;
+            }
+
+            if (SettingsStore.TryGetString(section, "lastNotified", out string lastNotified))
+            {
+                _lastNotifiedKey = lastNotified;
+            }
+
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(_configPath))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("prayer.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return;
             }
 
-            foreach (string rawLine in File.ReadAllLines(_configPath))
+            foreach (string rawLine in File.ReadAllLines(legacyPath))
             {
                 int sep = rawLine.IndexOf('=');
                 if (sep <= 0)
@@ -779,7 +810,8 @@ public sealed class PrayerTimesService
                     }
                 }
                 else if (string.Equals(key, "asr", StringComparison.OrdinalIgnoreCase) &&
-                         Enum.TryParse<AsrJuristicSchool>(value, ignoreCase: true, out var parsedSchool))
+                         Enum.TryParse<AsrJuristicSchool>(value, ignoreCase: true, out var parsedSchool) &&
+                         Enum.IsDefined(parsedSchool))
                 {
                     _selectedAsrSchool = parsedSchool;
                 }
@@ -793,6 +825,8 @@ public sealed class PrayerTimesService
                     _lastNotifiedKey = value;
                 }
             }
+
+            SaveConfigLocked();
         }
         catch
         {
@@ -802,21 +836,14 @@ public sealed class PrayerTimesService
 
     private void SaveConfigLocked()
     {
-        try
+        var section = new JsonObject
         {
-            string[] lines =
-            [
-                $"region={_selectedRegion.Id}",
-                $"method={_selectedMethod.Id}",
-                $"asr={_selectedAsrSchool}",
-                $"notifications={_notificationsEnabled}",
-                $"last_notified={_lastNotifiedKey}",
-            ];
-            File.WriteAllLines(_configPath, lines);
-        }
-        catch
-        {
-            // Ignore write errors
-        }
+            ["region"] = _selectedRegion.Id,
+            ["method"] = _selectedMethod.Id,
+            ["asr"] = _selectedAsrSchool.ToString().ToLowerInvariant(),
+            ["notifications"] = _notificationsEnabled,
+            ["lastNotified"] = _lastNotifiedKey,
+        };
+        SettingsStore.SetSection(SectionName, section);
     }
 }

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using DockPulse.Helpers;
 using Windows.Devices.Bluetooth;
@@ -50,10 +51,11 @@ public sealed class WirelessBatteryService : IDisposable
     private const string PropItemName = "System.ItemNameDisplay";
     private const string PropDeviceInstanceId = "System.Devices.DeviceInstanceId";
 
+    private const string SectionName = "wireless";
+
     private readonly LogitechHidppBatteryReader _logitechReader = new();
     private readonly AppleAirPodsBleReader _appleAirPodsReader = new();
     private readonly object _pinLock = new();
-    private readonly string _configPath;
 
     private string? _pinnedDeviceId;
     private string? _pinnedDeviceName;
@@ -64,7 +66,6 @@ public sealed class WirelessBatteryService : IDisposable
 
     public WirelessBatteryService()
     {
-        _configPath = DockPulseHelpers.GetSettingsFilePath("wireless.cfg");
         LoadPinConfig();
 
         // Start hardware-filtered passive BLE watcher (0x004C) early so AirPods broadcasts are ready immediately
@@ -157,14 +158,36 @@ public sealed class WirelessBatteryService : IDisposable
 
     private void LoadPinConfig()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (SettingsStore.TryGetString(section, "pinnedId", out string pinnedId) && !string.IsNullOrWhiteSpace(pinnedId))
+            {
+                _pinnedDeviceId = pinnedId.Trim();
+            }
+
+            if (SettingsStore.TryGetString(section, "pinnedName", out string pinnedName) && !string.IsNullOrWhiteSpace(pinnedName))
+            {
+                _pinnedDeviceName = pinnedName.Trim();
+            }
+
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(_configPath))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("wireless.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return;
             }
 
-            foreach (string rawLine in File.ReadAllLines(_configPath))
+            foreach (string rawLine in File.ReadAllLines(legacyPath))
             {
                 int sep = rawLine.IndexOf('=');
                 if (sep <= 0)
@@ -184,6 +207,8 @@ public sealed class WirelessBatteryService : IDisposable
                     _pinnedDeviceName = value;
                 }
             }
+
+            SavePinConfigLocked();
         }
         catch
         {
@@ -193,19 +218,12 @@ public sealed class WirelessBatteryService : IDisposable
 
     private void SavePinConfigLocked()
     {
-        try
+        var section = new JsonObject
         {
-            string[] lines =
-            [
-                $"pinned_id={_pinnedDeviceId ?? string.Empty}",
-                $"pinned_name={_pinnedDeviceName ?? string.Empty}",
-            ];
-            File.WriteAllLines(_configPath, lines);
-        }
-        catch
-        {
-            // Ignore write errors
-        }
+            ["pinnedId"] = _pinnedDeviceId ?? string.Empty,
+            ["pinnedName"] = _pinnedDeviceName ?? string.Empty,
+        };
+        SettingsStore.SetSection(SectionName, section);
     }
 
     public async Task<IReadOnlyList<WirelessDeviceBattery>> GetDevicesAsync(bool forceUncachedGatt = false)
