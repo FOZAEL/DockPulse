@@ -37,10 +37,10 @@ internal sealed partial class LocationPage : ListPage, IDisposable
                 new ListItem(RefreshCommand())
                 {
                     Title = "Looking up your location...",
-                    Subtitle = "Asking " + LocationService.SourceName + " for the location of your public IP",
+                    Subtitle = "Checking your public IP location with automatic HTTPS fallback",
                     Icon = new IconInfo("\uE81D"),
                 },
-                SourceItem(),
+                SourceItem(null),
             ];
         }
 
@@ -52,7 +52,7 @@ internal sealed partial class LocationPage : ListPage, IDisposable
                 new ListItem(RefreshCommand())
                 {
                     Title = "You're offline",
-                    Subtitle = "DockPulse will look up your location again when you're back online",
+                    Subtitle = "DockPulse retries automatically and refreshes when your network changes",
                     Icon = new IconInfo("\uE7BA"),
                     Tags = [DockPulseHelpers.CreateTag("Offline", TagTone.Danger)],
                     MoreCommands = BuildMoreCommands(_service, null),
@@ -63,7 +63,7 @@ internal sealed partial class LocationPage : ListPage, IDisposable
                     Subtitle = "Check your connection in Windows Settings",
                     Icon = new IconInfo("\uE713"),
                 },
-                SourceItem(),
+                SourceItem(null),
             ];
         }
 
@@ -130,7 +130,7 @@ internal sealed partial class LocationPage : ListPage, IDisposable
             Icon = new IconInfo("\uE72C"),
         });
 
-        items.Add(SourceItem());
+        items.Add(SourceItem(loc));
         return [.. items];
     }
 
@@ -157,13 +157,17 @@ internal sealed partial class LocationPage : ListPage, IDisposable
     private ActionCommand RefreshCommand() =>
         new("Refresh Now", () => _ = _service.RefreshAsync(), new IconInfo("\uE72C"));
 
-    private static ListItem SourceItem() =>
-        new(new OpenUriCommand("Open " + LocationService.SourceName, LocationService.SourceUrl, new IconInfo("\uE774")))
+    private static ListItem SourceItem(PublicIpLocation? loc)
+    {
+        string providerName = string.IsNullOrWhiteSpace(loc?.ProviderName) ? LocationService.SourceName : loc.ProviderName;
+        string providerUrl = string.IsNullOrWhiteSpace(loc?.ProviderUrl) ? LocationService.SourceUrl : loc.ProviderUrl;
+        return new ListItem(new OpenUriCommand("Open " + providerName, providerUrl, new IconInfo("\uE774")))
         {
-            Title = "Looked up with " + LocationService.SourceName,
-            Subtitle = "DockPulse asks once when your network changes, and at most every 30 minutes",
+            Title = $"Public IP lookup ({providerName} + fallbacks)",
+            Subtitle = "Automatic HTTPS fallback across multiple providers • retries on network change",
             Icon = new IconInfo("\uE72E"),
         };
+    }
 
     private void OnChanged() => RaiseItemsChanged();
 

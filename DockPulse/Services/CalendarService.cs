@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Threading;
 using DockPulse.Helpers;
 
@@ -23,10 +24,11 @@ public readonly record struct CalendarDate(int Year, int Month, int Day);
 
 /// <summary>
 /// Today's date in the Gregorian, Persian (Solar Hijri) and Qamari (Lunar Hijri, Umm al-Qura) calendars,
-/// plus the Calendar band's settings (calendar.cfg): main calendar, Persian month names, Qamari adjustment.
+/// plus the Calendar band's settings (settings.json): main calendar, Persian month names, Qamari adjustment.
 /// </summary>
 internal sealed class CalendarService : IDisposable
 {
+    private const string SectionName = "calendar";
     public static readonly string[] GregorianMonths =
         ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -180,18 +182,56 @@ internal sealed class CalendarService : IDisposable
         }
     }
 
-    private static string FilePath => DockPulseHelpers.GetSettingsFilePath("calendar.cfg");
+    private static CalendarKind ParseCalendarKind(string value) =>
+        value.Trim().ToLowerInvariant() switch
+        {
+            "persian" => CalendarKind.Persian,
+            "qamari" => CalendarKind.Qamari,
+            _ => CalendarKind.Gregorian,
+        };
+
+    private static PersianMonthNames ParsePersianMonthNames(string value) =>
+        string.Equals(value.Trim(), "iranian", StringComparison.OrdinalIgnoreCase)
+            ? PersianMonthNames.Iranian
+            : PersianMonthNames.Afghan;
 
     private void Load()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (SettingsStore.TryGetString(section, "main", out string main))
+            {
+                _main = ParseCalendarKind(main);
+            }
+
+            if (SettingsStore.TryGetString(section, "persianNames", out string persian))
+            {
+                _persianNames = ParsePersianMonthNames(persian);
+            }
+
+            if (SettingsStore.TryGetInt(section, "qamariAdjust", out int adj))
+            {
+                _qamariAdjust = Math.Clamp(adj, -1, 1);
+            }
+
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(FilePath))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("calendar.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return;
             }
 
-            foreach (var raw in File.ReadAllLines(FilePath))
+            foreach (var raw in File.ReadAllLines(legacyPath))
             {
                 int eq = raw.IndexOf('=');
                 if (eq <= 0)
@@ -204,10 +244,10 @@ internal sealed class CalendarService : IDisposable
                 switch (key)
                 {
                     case "main":
-                        _main = value switch { "persian" => CalendarKind.Persian, "qamari" => CalendarKind.Qamari, _ => CalendarKind.Gregorian };
+                        _main = ParseCalendarKind(value);
                         break;
                     case "persian":
-                        _persianNames = value == "iranian" ? PersianMonthNames.Iranian : PersianMonthNames.Afghan;
+                        _persianNames = ParsePersianMonthNames(value);
                         break;
                     case "qamari":
                         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int adj))
@@ -218,6 +258,8 @@ internal sealed class CalendarService : IDisposable
                         break;
                 }
             }
+
+            Save();
         }
         catch
         {
@@ -227,27 +269,21 @@ internal sealed class CalendarService : IDisposable
 
     private void Save()
     {
-        try
+        string main, persian;
+        int adjust;
+        lock (_lock)
         {
-            string main, persian;
-            int adjust;
-            lock (_lock)
-            {
-                main = _main.ToString().ToLowerInvariant();
-                persian = _persianNames.ToString().ToLowerInvariant();
-                adjust = _qamariAdjust;
-            }
+            main = _main.ToString().ToLowerInvariant();
+            persian = _persianNames.ToString().ToLowerInvariant();
+            adjust = _qamariAdjust;
+        }
 
-            File.WriteAllLines(FilePath,
-            [
-                $"main={main}",
-                $"persian={persian}",
-                $"qamari={adjust.ToString(CultureInfo.InvariantCulture)}",
-            ]);
-        }
-        catch
+        var section = new JsonObject
         {
-            // Ignore write errors
-        }
+            ["main"] = main,
+            ["persianNames"] = persian,
+            ["qamariAdjust"] = adjust,
+        };
+        SettingsStore.SetSection(SectionName, section);
     }
 }

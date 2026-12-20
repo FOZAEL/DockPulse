@@ -19,6 +19,9 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
 
     public Action? OnManualRefresh { get; set; }
 
+    public static IconInfo CreateNetworkLogoIcon() =>
+        IconHelpers.FromRelativePaths("Assets\\NetworkUsage-light.png", "Assets\\NetworkUsage-dark.png");
+
     public NetworkUsagePage(NetworkUsageService service, NetworkDashboardPage dashboardPage)
     {
         _service = service;
@@ -27,7 +30,7 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
         Id = "com.dockpulse.page.network";
         Name = "Network Usage";
         Title = "Network Data Usage (Today & This Month)";
-        Icon = new IconInfo("\uE774");
+        Icon = CreateNetworkLogoIcon();
         PlaceholderText = "Filter network adapters...";
         ShowDetails = true;
 
@@ -37,7 +40,7 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
             {
                 Title = "Loading network usage data...",
                 Subtitle = "Reading Windows Data Usage (SRUM) statistics",
-                Icon = new IconInfo("\uE774"),
+                Icon = CreateNetworkLogoIcon(),
             },
         ];
     }
@@ -134,7 +137,7 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
         {
             Title = $"This Month ({monthLabel}): {NetworkUsageService.FormatBytes(snapshot.TotalMonth)}",
             Subtitle = $"↓ {NetworkUsageService.FormatBytes(snapshot.TotalReceivedMonth)}   •   ↑ {NetworkUsageService.FormatBytes(snapshot.TotalSentMonth)}",
-            Icon = new IconInfo("\uE774"),
+            Icon = new IconInfo("\uE787"),
             Tags = [new Tag("Month")],
             Details = monthDetails,
             MoreCommands =
@@ -166,7 +169,7 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
                 width: DetailsChartWidth,
                 height: 185);
 
-            items.Add(new ListItem(new OpenUriCommand("Open Data Usage Settings", "ms-settings:datausage", new IconInfo("\uE774")))
+            items.Add(new ListItem(new OpenUriCommand("Open Data Usage Settings", "ms-settings:datausage", CreateNetworkLogoIcon()))
             {
                 Title = adapter.ProfileName,
                 Subtitle = $"Today ↓{NetworkUsageService.FormatBytes(adapter.ReceivedToday)} ↑{NetworkUsageService.FormatBytes(adapter.SentToday)}  |  Month ↓{NetworkUsageService.FormatBytes(adapter.ReceivedMonth)} ↑{NetworkUsageService.FormatBytes(adapter.SentMonth)}",

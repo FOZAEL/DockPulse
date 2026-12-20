@@ -41,7 +41,7 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             items.Add(new ListItem(_addPage)
             {
                 Title = "Add your teams",
-                Subtitle = "Pick clubs from the big European leagues, MLS and the Saudi Pro League",
+                Subtitle = "Pick clubs from Champions League, European leagues, MLS and the Saudi Pro League",
                 Icon = new IconInfo("\uE710"),
             });
             foreach (var star in FootballService.Stars)
@@ -125,7 +125,7 @@ internal sealed partial class FootballPage : ListPage, IDisposable
         {
             Section = "My teams",
             Title = "Add Team...",
-            Subtitle = "European leagues, MLS and Saudi Pro League",
+            Subtitle = "Champions League, European leagues, MLS and Saudi Pro League",
             Icon = new IconInfo("\uE710"),
         });
 
@@ -150,11 +150,15 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             _ => $"{league}  •  {When(m)}",
         };
 
+        string countdown = m.State == FootballMatchState.Scheduled
+            ? FormatCountdown(m.Kickoff, DateTime.Now)
+            : string.Empty;
+
         string extra = m.State switch
         {
             FootballMatchState.Live => $"**Live:** {FootballCardRenderer.ShortStatus(m.StatusDetail)}  \n",
             FootballMatchState.Final => "**Full time**  \n",
-            _ => string.Empty,
+            _ => string.IsNullOrEmpty(countdown) ? string.Empty : $"**Starts in:** {countdown}  \n",
         };
 
         return new ListItem(new OpenUriCommand("Open Match on ESPN", $"https://www.espn.com/soccer/match/_/gameId/{Uri.EscapeDataString(m.Id)}", new IconInfo("\uE774")))
@@ -163,7 +167,7 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             Title = MatchTitle(m),
             Subtitle = subtitle,
             Icon = CrestIcon(_service, _service.MyTeamIn(m).Id),
-            Tags = [MatchTag(m)],
+            Tags = MatchTags(m),
             Details = new Details
             {
                 Title = league,
@@ -191,26 +195,64 @@ internal sealed partial class FootballPage : ListPage, IDisposable
         ? $"{m.Home.ShortName} vs {m.Away.ShortName}"
         : $"{m.Home.ShortName} {m.HomeScore}–{m.AwayScore} {m.Away.ShortName}";
 
-    internal static ITag MatchTag(FootballMatch m) => m.State switch
+    internal static ITag[] MatchTags(FootballMatch m)
     {
-        FootballMatchState.Live => DockPulseHelpers.CreateTag($"LIVE {FootballCardRenderer.ShortStatus(m.StatusDetail)}", TagTone.Ok),
-        FootballMatchState.Final => new Tag("FT"),
-        _ => new Tag(When(m)),
-    };
+        if (m.State == FootballMatchState.Live)
+        {
+            return [DockPulseHelpers.CreateTag($"LIVE {FootballCardRenderer.ShortStatus(m.StatusDetail)}", TagTone.Ok)];
+        }
+
+        if (m.State == FootballMatchState.Final)
+        {
+            return [new Tag("FT")];
+        }
+
+        string countdown = FormatCountdown(m.Kickoff, DateTime.Now);
+        return string.IsNullOrEmpty(countdown)
+            ? [new Tag(When(m))]
+            : [new Tag(When(m)), DockPulseHelpers.CreateTag(countdown, TagTone.Accent)];
+    }
+
+    /// <summary>Compact countdown like "2d", "4h 55m", or "45m" (empty once started).</summary>
+    internal static string FormatCountdown(DateTime target, DateTime now)
+    {
+        int totalMins = (int)Math.Floor((target - now).TotalMinutes);
+        if (totalMins <= 0)
+        {
+            return string.Empty;
+        }
+
+        if (totalMins < 60)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{totalMins}m");
+        }
+
+        if (totalMins < 1440)
+        {
+            int hours = totalMins / 60;
+            int mins = totalMins % 60;
+            return mins == 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{hours}h")
+                : string.Create(CultureInfo.InvariantCulture, $"{hours}h {mins}m");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{totalMins / 1440}d");
+    }
 
     /// <summary>"Today 19:30", "Tomorrow 15:15", "Thu 02:30", "Yesterday", "Sat 21 Nov".</summary>
-    internal static string When(FootballMatch m)
+    internal static string When(FootballMatch m) => FormatWhen(m.Kickoff);
+
+    internal static string FormatWhen(DateTime target)
     {
-        var k = m.Kickoff;
-        int dayDiff = (k.Date - DateTime.Today).Days;
-        string time = k.ToString("HH:mm", CultureInfo.InvariantCulture);
+        int dayDiff = (target.Date - DateTime.Today).Days;
+        string time = target.ToString("HH:mm", CultureInfo.InvariantCulture);
         return dayDiff switch
         {
             0 => $"Today {time}",
             1 => $"Tomorrow {time}",
             -1 => "Yesterday",
-            > 1 and < 7 => $"{k.ToString("ddd", CultureInfo.InvariantCulture)} {time}",
-            _ => k.ToString("ddd d MMM", CultureInfo.InvariantCulture),
+            > 1 and < 7 => $"{target.ToString("ddd", CultureInfo.InvariantCulture)} {time}",
+            _ => target.ToString("ddd d MMM", CultureInfo.InvariantCulture),
         };
     }
 

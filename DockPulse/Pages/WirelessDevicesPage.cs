@@ -60,12 +60,59 @@ internal sealed partial class WirelessDevicesPage : ListPage
         }
 
         var selection = _service.ResolveSelection(devices);
+        bool hasPin = !string.IsNullOrWhiteSpace(selection.PinnedId);
         var items = new List<IListItem>();
+
+        void UnpinToLowest()
+        {
+            _service.UnpinDevice();
+            DockPulseHelpers.ShowInlineToast("Unpinned • Dock shows lowest battery");
+        }
+
+        if (selection.PinnedMissing)
+        {
+            var fallback = selection.Active;
+            string pinnedLabel = selection.PinnedName ?? selection.PinnedId ?? "Pinned device";
+            var disconnectedMore = new List<IContextItem>();
+            if (fallback is not null)
+            {
+                string fbId = fallback.Id;
+                string fbName = fallback.Name;
+                disconnectedMore.Add(new CommandContextItem(new ActionCommand(
+                    $"Pin {fbName} Instead",
+                    () =>
+                    {
+                        _service.PinDevice(fbId, fbName);
+                        DockPulseHelpers.ShowInlineToast($"Pinned {fbName} to Dock");
+                    },
+                    new IconInfo("\uE718"))));
+            }
+
+            disconnectedMore.Add(new CommandContextItem(new ActionCommand("Refresh Battery Levels", TriggerRefresh, new IconInfo("\uE72C"))));
+            disconnectedMore.Add(new CommandContextItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))));
+
+            items.Add(new ListItem(new ActionCommand("Unpin (Show Lowest)", UnpinToLowest, new IconInfo("\uE77A")))
+            {
+                Section = "Dock Selection",
+                Icon = new IconInfo("\uE7BA"),
+                Title = $"{pinnedLabel} (Disconnected)",
+                Subtitle = fallback is not null
+                    ? $"Pinned for Dock • Falling back to {fallback.Name} ({fallback.BatteryPercent}% lowest)"
+                    : "Pinned for Dock • No other connected devices",
+                Tags =
+                [
+                    DockPulseHelpers.CreateTag("Pinned", TagTone.Warn),
+                    DockPulseHelpers.CreateTag("Offline", TagTone.Danger),
+                ],
+                MoreCommands = [.. disconnectedMore],
+            });
+        }
 
         if (devices.Count == 0)
         {
             items.Add(new ListItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE702")))
             {
+                Section = selection.PinnedMissing ? "Connected Devices" : string.Empty,
                 Title = "No wireless devices with battery reporting found",
                 Subtitle = "Connect a Bluetooth/BLE device, Logitech LIGHTSPEED/Bolt/Unifying device, or Xbox controller",
                 Icon = new IconInfo("\uE702"),
@@ -73,43 +120,15 @@ internal sealed partial class WirelessDevicesPage : ListPage
         }
         else
         {
-            if (selection.PinnedMissing && selection.Active is not null)
-            {
-                var fallback = selection.Active;
-                string pinnedLabel = selection.PinnedName ?? selection.PinnedId ?? "Pinned device";
-
-                items.Add(new ListItem(new ActionCommand(
-                    $"Pin {fallback.Name} Instead",
-                    () =>
-                    {
-                        _service.PinDevice(fallback.Id, fallback.Name);
-                        DockPulseHelpers.ShowInlineToast($"Dock now shows {fallback.Name}");
-                    },
-                    new IconInfo("\uE718")))
-                {
-                    Section = "Dock Selection",
-                    Icon = new IconInfo("\uE7BA"),
-                    Title = $"{pinnedLabel} (Disconnected)",
-                    Subtitle = $"Pinned for Dock • Falling back to {fallback.Name}",
-                    Tags =
-                    [
-                        DockPulseHelpers.CreateTag("Pinned", TagTone.Warn),
-                        DockPulseHelpers.CreateTag("Offline", TagTone.Danger),
-                    ],
-                    MoreCommands =
-                    [
-                        new CommandContextItem(new ActionCommand("Refresh Battery Levels", TriggerRefresh, new IconInfo("\uE72C"))),
-                        new CommandContextItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))),
-                    ],
-                });
-            }
-
             foreach (var device in devices)
             {
                 bool isPinned = string.Equals(device.Id, selection.PinnedId, StringComparison.OrdinalIgnoreCase);
                 bool isFallback = selection.PinnedMissing &&
                                   selection.Active is not null &&
                                   string.Equals(device.Id, selection.Active.Id, StringComparison.OrdinalIgnoreCase);
+                bool isAutoLowest = !hasPin &&
+                                    selection.Active is not null &&
+                                    string.Equals(device.Id, selection.Active.Id, StringComparison.OrdinalIgnoreCase);
 
                 var tags = new List<ITag>
                 {
@@ -118,11 +137,15 @@ internal sealed partial class WirelessDevicesPage : ListPage
 
                 if (isPinned && !selection.PinnedMissing)
                 {
-                    tags.Add(DockPulseHelpers.CreateTag("Shown in Dock", TagTone.Accent));
+                    tags.Add(DockPulseHelpers.CreateTag("Pinned • In Dock", TagTone.Accent));
                 }
                 else if (isFallback)
                 {
                     tags.Add(DockPulseHelpers.CreateTag("Fallback in Dock", TagTone.Warn));
+                }
+                else if (isAutoLowest)
+                {
+                    tags.Add(DockPulseHelpers.CreateTag("Lowest • In Dock", TagTone.Accent));
                 }
 
                 if (device.IsWiredOrCharging)
@@ -142,27 +165,32 @@ internal sealed partial class WirelessDevicesPage : ListPage
                 string deviceName = device.Name;
                 bool alreadyPinned = isPinned;
 
-                items.Add(new ListItem(new ActionCommand(
-                    alreadyPinned ? "Shown in Dock" : "Show in Dock",
-                    () =>
-                    {
-                        _service.PinDevice(deviceId, deviceName);
-                        DockPulseHelpers.ShowInlineToast(alreadyPinned
-                            ? $"{deviceName} is already shown in Dock"
-                            : $"Dock now shows {deviceName}");
-                    },
-                    new IconInfo("\uE718")))
+                var deviceMore = new List<IContextItem>();
+                if (hasPin)
+                {
+                    deviceMore.Add(new CommandContextItem(new ActionCommand("Auto: Show Lowest Battery", UnpinToLowest, new IconInfo("\uE77A"))));
+                }
+
+                deviceMore.Add(new CommandContextItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))));
+                deviceMore.Add(new CommandContextItem(new ActionCommand("Refresh Battery Levels", TriggerRefresh, new IconInfo("\uE72C"))));
+
+                items.Add(new ListItem(alreadyPinned
+                    ? new ActionCommand("Unpin (Show Lowest)", UnpinToLowest, new IconInfo("\uE77A"))
+                    : new ActionCommand(
+                        "Pin to Dock",
+                        () =>
+                        {
+                            _service.PinDevice(deviceId, deviceName);
+                            DockPulseHelpers.ShowInlineToast($"Pinned {deviceName} to Dock");
+                        },
+                        new IconInfo("\uE718")))
                 {
                     Section = selection.PinnedMissing ? "Connected Devices" : string.Empty,
                     Title = device.Name,
                     Subtitle = subtitle,
                     Icon = new IconInfo(WirelessBatteryService.GetDeviceGlyph(device.Kind)),
                     Tags = [.. tags],
-                    MoreCommands =
-                    [
-                        new CommandContextItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))),
-                        new CommandContextItem(new ActionCommand("Refresh Battery Levels", TriggerRefresh, new IconInfo("\uE72C"))),
-                    ],
+                    MoreCommands = [.. deviceMore],
                 });
             }
         }

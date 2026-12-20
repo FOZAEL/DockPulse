@@ -25,7 +25,7 @@ internal sealed partial class NetworkUsageDockBandItem : ListItem, IDisposable
 
         Title = "-- GB";
         Subtitle = "Mo --";
-        Icon = new IconInfo("\uE774");
+        Icon = NetworkUsagePage.CreateNetworkLogoIcon();
 
         MoreCommands =
         [
@@ -51,7 +51,7 @@ internal sealed partial class NetworkUsageDockBandItem : ListItem, IDisposable
 
             Title = NetworkUsageService.FormatBytes(snapshot.TotalToday);
             Subtitle = $"Mo {NetworkUsageService.FormatBytes(snapshot.TotalMonth)}";
-            Icon = new IconInfo("\uE774");
+            Icon = NetworkUsagePage.CreateNetworkLogoIcon();
         }
         catch
         {

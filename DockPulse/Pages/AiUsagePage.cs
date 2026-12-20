@@ -40,7 +40,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
         PlaceholderText = "Filter AI providers...";
         ShowDetails = true;
 
-        _lastSnapshot = _service.GetUsageSnapshot();
+        _lastSnapshot = _service.GetUsageSnapshot(allowCliFetch: false);
         _cachedItems = BuildItems(_lastSnapshot);
 
         _dockSettings.Changed += RebuildFromLastSnapshot;
@@ -61,6 +61,8 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
 
     public override IListItem[] GetItems()
     {
+        // Trigger lazy CLI check when the user actually opens the AI Usage page
+        _ = _service.GetUsageSnapshot(forceRefresh: false, allowCliFetch: true);
         lock (_itemsLock)
         {
             return _cachedItems;
@@ -115,12 +117,12 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
             {
                 Icon = new IconInfo("\uE9E9"),
                 Title = "Compare Providers",
-                Subtitle = $"{winLabel} remaining for Claude, Antigravity and Codex side by side",
-                Tags = [DockPulseHelpers.CreateTag("Live", TagTone.Accent)],
+                Subtitle = $"{winLabel} remaining for Claude, Antigravity and Codex side by side (saved)",
+                Tags = [new Tag(winLabel), DockPulseHelpers.CreateTag("Live", TagTone.Accent)],
                 Details = new Details
                 {
                     Title = "Compare Providers",
-                    Body = $"![Compare Providers]({compareChartUri})\n\n_Redraws when new usage arrives_",
+                    Body = $"![Compare Providers]({compareChartUri})\n\n_Remembers your 5h / Weekly selection across restarts_",
                 },
                 MoreCommands =
                 [

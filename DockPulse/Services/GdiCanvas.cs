@@ -78,6 +78,90 @@ internal sealed class GdiCanvas
     public void FillRect(float x, float y, float w, float h, byte cr, byte cg, byte cb, float a) =>
         FillRoundRect(x, y, w, h, 0, cr, cg, cb, a);
 
+    public void StrokeRoundRect(float x, float y, float w, float h, float r, float thickness, byte cr, byte cg, byte cb, float a)
+    {
+        float outerX = x * Scale, outerY = y * Scale, outerW = w * Scale, outerH = h * Scale, outerR = r * Scale;
+        float t = Math.Max(1f, thickness * Scale);
+        float innerX = outerX + t, innerY = outerY + t, innerW = Math.Max(0, outerW - (t * 2)), innerH = Math.Max(0, outerH - (t * 2));
+        float innerR = Math.Max(0, outerR - t);
+
+        int x0 = Math.Max(0, (int)outerX - 1), x1 = Math.Min(_w, (int)(outerX + outerW) + 2);
+        int y0 = Math.Max(0, (int)outerY - 1), y1 = Math.Min(_h, (int)(outerY + outerH) + 2);
+        for (int py = y0; py < y1; py++)
+        {
+            for (int px = x0; px < x1; px++)
+            {
+                float outerCov = RoundRectCoverage(px + 0.5f, py + 0.5f, outerX, outerY, outerW, outerH, outerR);
+                if (outerCov <= 0)
+                {
+                    continue;
+                }
+
+                float innerCov = innerW > 0 && innerH > 0
+                    ? RoundRectCoverage(px + 0.5f, py + 0.5f, innerX, innerY, innerW, innerH, innerR)
+                    : 0f;
+                float ringCov = Math.Clamp(outerCov - innerCov, 0, 1);
+                if (ringCov > 0)
+                {
+                    Blend(px, py, cr, cg, cb, ringCov * a);
+                }
+            }
+        }
+    }
+
+    /// <summary>Draws an RGBA image center-cropped into a rounded rectangle (1x units).</summary>
+    public void DrawImageRoundedCover(byte[] rgba, int srcW, int srcH, float x, float y, float w, float h, float r)
+    {
+        int dx0 = (int)(x * Scale), dy0 = (int)(y * Scale), dw = (int)(w * Scale), dh = (int)(h * Scale);
+        if (dw <= 0 || dh <= 0 || srcW <= 0 || srcH <= 0)
+        {
+            return;
+        }
+
+        float scale = Math.Min(srcW / (float)dw, srcH / (float)dh);
+        float srcCropW = dw * scale, srcCropH = dh * scale;
+        float srcOffX = (srcW - srcCropW) / 2f, srcOffY = (srcH - srcCropH) / 2f;
+
+        for (int py = 0; py < dh; py++)
+        {
+            for (int px = 0; px < dw; px++)
+            {
+                float cov = RoundRectCoverage(dx0 + px + 0.5f, dy0 + py + 0.5f, x * Scale, y * Scale, w * Scale, h * Scale, r * Scale);
+                if (cov <= 0)
+                {
+                    continue;
+                }
+
+                float sx = srcOffX + ((px + 0.5f) * scale) - 0.5f;
+                float sy = srcOffY + ((py + 0.5f) * scale) - 0.5f;
+                int x0 = Math.Clamp((int)MathF.Floor(sx), 0, srcW - 1), y0 = Math.Clamp((int)MathF.Floor(sy), 0, srcH - 1);
+                int x1 = Math.Min(x0 + 1, srcW - 1), y1 = Math.Min(y0 + 1, srcH - 1);
+                float fx = Math.Clamp(sx - x0, 0, 1), fy = Math.Clamp(sy - y0, 0, 1);
+
+                float rr = 0, gg = 0, bb = 0, aa = 0;
+                Accum(x0, y0, (1 - fx) * (1 - fy));
+                Accum(x1, y0, fx * (1 - fy));
+                Accum(x0, y1, (1 - fx) * fy);
+                Accum(x1, y1, fx * fy);
+
+                if (aa > 0.003f)
+                {
+                    Blend(dx0 + px, dy0 + py, (byte)(rr / aa), (byte)(gg / aa), (byte)(bb / aa), Math.Min(1f, aa) * cov);
+                }
+
+                void Accum(int ix, int iy, float wgt)
+                {
+                    int i = ((iy * srcW) + ix) * 4;
+                    float al = rgba[i + 3] / 255f * wgt;
+                    rr += rgba[i] * al;
+                    gg += rgba[i + 1] * al;
+                    bb += rgba[i + 2] * al;
+                    aa += al;
+                }
+            }
+        }
+    }
+
     // ---- Text (baseline at y, 1x units) ----
 
     public int MeasureText(string text, int sizePx, int weight) =>

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using DockPulse.Helpers;
@@ -41,13 +42,15 @@ public sealed record FootballStar(string Player, FootballTeam Team);
 /// Nothing is requested until <see cref="EnsureStarted"/> runs, which happens only when the Football band is
 /// shown or one of its pages is opened. Then: every 15 minutes, and every minute around your teams' matches.
 /// </summary>
-internal sealed class FootballService : IDisposable
+internal sealed partial class FootballService : IDisposable
 {
     public const string SourceName = "ESPN";
     public const string SourceUrl = "https://www.espn.com/soccer/";
+    public const string ChampionsLeagueId = "uefa.champions";
 
     public static readonly FootballLeague[] Leagues =
     [
+        new(ChampionsLeagueId, "Champions League"),
         new("eng.1", "Premier League"),
         new("esp.1", "LaLiga"),
         new("ita.1", "Serie A"),
@@ -56,6 +59,15 @@ internal sealed class FootballService : IDisposable
         new("usa.1", "MLS"),
         new("ksa.1", "Saudi Pro League"),
     ];
+
+    private static readonly HashSet<string> EuropeanDomesticLeagues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "eng.1",
+        "esp.1",
+        "ita.1",
+        "ger.1",
+        "fra.1",
+    };
 
     public static readonly FootballStar[] Stars =
     [
@@ -196,12 +208,12 @@ internal sealed class FootballService : IDisposable
             {
                 try
                 {
-                    foreach (var m in await FetchScheduleAsync(team, fixtures: true).ConfigureAwait(false))
+                    foreach (var m in await FetchScheduleAsync(team.League, team.Id, fixtures: true).ConfigureAwait(false))
                     {
                         byId[m.Id] = m;
                     }
 
-                    foreach (var m in await FetchScheduleAsync(team, fixtures: false).ConfigureAwait(false))
+                    foreach (var m in await FetchScheduleAsync(team.League, team.Id, fixtures: false).ConfigureAwait(false))
                     {
                         byId.TryAdd(m.Id, m);
                     }
@@ -210,6 +222,28 @@ internal sealed class FootballService : IDisposable
                 {
                     failed = true;
                 }
+
+                // Clubs followed via a European domestic league can also play in the UEFA Champions League.
+                // Query UCL best-effort (clubs not in UCL simply return empty/404 and do not mark refresh failed).
+                if (EuropeanDomesticLeagues.Contains(team.League))
+                {
+                    try
+                    {
+                        foreach (var m in await FetchScheduleAsync(ChampionsLeagueId, team.Id, fixtures: true).ConfigureAwait(false))
+                        {
+                            byId[m.Id] = m;
+                        }
+
+                        foreach (var m in await FetchScheduleAsync(ChampionsLeagueId, team.Id, fixtures: false).ConfigureAwait(false))
+                        {
+                            byId.TryAdd(m.Id, m);
+                        }
+                    }
+                    catch
+                    {
+                        // Team is not in this season's Champions League or UCL schedule unavailable
+                    }
+                }
             }
 
             var now = DateTime.Now;
@@ -217,7 +251,7 @@ internal sealed class FootballService : IDisposable
             foreach (var team in teams)
             {
                 var mine = byId.Values.Where(m => m.Home.Id == team.Id || m.Away.Id == team.Id).ToList();
-                kept.AddRange(mine.Where(m => m.State != FootballMatchState.Final && m.Kickoff < now.AddDays(21)).OrderBy(m => m.Kickoff).Take(3));
+                kept.AddRange(mine.Where(m => m.State != FootballMatchState.Final && m.Kickoff < now.AddDays(21)).OrderBy(m => m.Kickoff).Take(4));
                 kept.AddRange(mine.Where(m => m.State == FootballMatchState.Final).OrderByDescending(m => m.Kickoff).Take(2));
             }
 
@@ -400,9 +434,9 @@ internal sealed class FootballService : IDisposable
         }
     }
 
-    private async Task<List<FootballMatch>> FetchScheduleAsync(FootballTeam team, bool fixtures)
+    private async Task<List<FootballMatch>> FetchScheduleAsync(string leagueId, string teamId, bool fixtures)
     {
-        string url = $"{ApiBase}{team.League}/teams/{Uri.EscapeDataString(team.Id)}/schedule" + (fixtures ? "?fixture=true" : string.Empty);
+        string url = $"{ApiBase}{leagueId}/teams/{Uri.EscapeDataString(teamId)}/schedule" + (fixtures ? "?fixture=true" : string.Empty);
         string json = await _http.GetStringAsync(url).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(json);
         var list = new List<FootballMatch>();
@@ -410,7 +444,7 @@ internal sealed class FootballService : IDisposable
         {
             foreach (var e in events.EnumerateArray())
             {
-                if (ParseEvent(e, team.League) is { } m)
+                if (ParseEvent(e, leagueId) is { } m)
                 {
                     list.Add(m);
                 }
@@ -518,19 +552,59 @@ internal sealed class FootballService : IDisposable
             abbr ?? string.Empty);
     }
 
-    private static string SettingsFile => DockPulseHelpers.GetSettingsFilePath("football.cfg");
+    private const string SectionName = "football";
 
     private void LoadTeams()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (section["teams"] is JsonArray array)
+            {
+                var teams = new List<FootballTeam>();
+                foreach (JsonNode? item in array)
+                {
+                    if (item is not JsonObject obj)
+                    {
+                        continue;
+                    }
+
+                    if (!SettingsStore.TryGetString(obj, "league", out string league) ||
+                        !SettingsStore.TryGetString(obj, "id", out string id) ||
+                        string.IsNullOrWhiteSpace(league) ||
+                        string.IsNullOrWhiteSpace(id) ||
+                        teams.Any(t => t.Id == id))
+                    {
+                        continue;
+                    }
+
+                    SettingsStore.TryGetString(obj, "name", out string name);
+                    SettingsStore.TryGetString(obj, "shortName", out string shortName);
+                    SettingsStore.TryGetString(obj, "abbreviation", out string abbreviation);
+                    teams.Add(new FootballTeam(id, league, name, shortName, abbreviation));
+                }
+
+                _teams = teams;
+            }
+
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(SettingsFile))
+            string legacyPath = DockPulseHelpers.GetSettingsFilePath("football.cfg");
+            if (!File.Exists(legacyPath))
             {
                 return;
             }
 
             var teams = new List<FootballTeam>();
-            foreach (var line in File.ReadAllLines(SettingsFile))
+            foreach (var line in File.ReadAllLines(legacyPath))
             {
                 if (!line.StartsWith("team=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -545,6 +619,7 @@ internal sealed class FootballService : IDisposable
             }
 
             _teams = teams;
+            SaveTeams();
         }
         catch
         {
@@ -554,18 +629,25 @@ internal sealed class FootballService : IDisposable
 
     private void SaveTeams()
     {
-        try
+        var teams = Teams;
+        var array = new JsonArray();
+        foreach (var t in teams)
         {
-            var teams = Teams;
-            File.WriteAllLines(SettingsFile, teams.Select(t =>
-                $"team={t.League}|{t.Id}|{Clean(t.Name)}|{Clean(t.ShortName)}|{Clean(t.Abbreviation)}"));
-        }
-        catch
-        {
-            // Ignore write errors
+            array.Add((JsonNode)new JsonObject
+            {
+                ["league"] = t.League,
+                ["id"] = t.Id,
+                ["name"] = t.Name,
+                ["shortName"] = t.ShortName,
+                ["abbreviation"] = t.Abbreviation,
+            });
         }
 
-        static string Clean(string value) => value.Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
+        var section = new JsonObject
+        {
+            ["teams"] = array,
+        };
+        SettingsStore.SetSection(SectionName, section);
     }
 
     private void RaiseChanged()
