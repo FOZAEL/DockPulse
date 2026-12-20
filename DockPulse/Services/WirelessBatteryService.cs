@@ -38,7 +38,7 @@ public sealed record ResolvedWirelessSelection(
     string? PinnedId,
     string? PinnedName);
 
-public sealed class WirelessBatteryService : IDisposable
+public sealed partial class WirelessBatteryService : IDisposable
 {
     // Windows PnP property key DEVPKEY_Bluetooth_Battery ({104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 2)
     private const string DevPkeyBluetoothBattery = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
@@ -111,6 +111,23 @@ public sealed class WirelessBatteryService : IDisposable
         PinChanged?.Invoke();
     }
 
+    public void UnpinDevice()
+    {
+        bool changed;
+        lock (_pinLock)
+        {
+            changed = !string.IsNullOrWhiteSpace(_pinnedDeviceId) || !string.IsNullOrWhiteSpace(_pinnedDeviceName);
+            _pinnedDeviceId = null;
+            _pinnedDeviceName = null;
+            SavePinConfigLocked();
+        }
+
+        if (changed)
+        {
+            PinChanged?.Invoke();
+        }
+    }
+
     public ResolvedWirelessSelection ResolveSelection(IReadOnlyList<WirelessDeviceBattery> devices)
     {
         string? pinnedId;
@@ -121,12 +138,24 @@ public sealed class WirelessBatteryService : IDisposable
             pinnedName = _pinnedDeviceName;
         }
 
+        bool hasPin = !string.IsNullOrWhiteSpace(pinnedId);
+
         if (devices.Count == 0)
         {
-            return new ResolvedWirelessSelection(null, false, pinnedId, pinnedName);
+            return new ResolvedWirelessSelection(
+                Active: null,
+                PinnedMissing: hasPin,
+                PinnedId: pinnedId,
+                PinnedName: hasPin ? (string.IsNullOrWhiteSpace(pinnedName) ? pinnedId : pinnedName) : null);
         }
 
-        if (!string.IsNullOrWhiteSpace(pinnedId))
+        var lowest = devices
+            .OrderBy(d => d.BatteryPercent)
+            .ThenBy(d => d.IsWiredOrCharging ? 1 : 0)
+            .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .First();
+
+        if (hasPin)
         {
             var match = devices.FirstOrDefault(d => string.Equals(d.Id, pinnedId, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
@@ -147,13 +176,13 @@ public sealed class WirelessBatteryService : IDisposable
             }
 
             return new ResolvedWirelessSelection(
-                devices[0],
+                lowest,
                 PinnedMissing: true,
                 PinnedId: pinnedId,
                 PinnedName: string.IsNullOrWhiteSpace(pinnedName) ? pinnedId : pinnedName);
         }
 
-        return new ResolvedWirelessSelection(devices[0], false, null, null);
+        return new ResolvedWirelessSelection(lowest, false, null, null);
     }
 
     private void LoadPinConfig()
@@ -252,6 +281,7 @@ public sealed class WirelessBatteryService : IDisposable
 
         return byContainer.Values
             .OrderBy(d => d.BatteryPercent)
+            .ThenBy(d => d.IsWiredOrCharging ? 1 : 0)
             .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

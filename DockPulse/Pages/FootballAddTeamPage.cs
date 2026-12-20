@@ -26,7 +26,7 @@ internal sealed partial class FootballAddTeamPage : ListPage, IDisposable
         Name = "Add Team";
         Title = "Add Team";
         Icon = new IconInfo("\uE710");
-        PlaceholderText = "Search teams...";
+        PlaceholderText = "Search teams or Champions League...";
         _service.Changed += OnChanged;
     }
 

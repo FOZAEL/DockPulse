@@ -28,7 +28,7 @@ internal sealed partial class AiDockPickerPage : ListPage, IDisposable
         Icon = new IconInfo("\uE718");
         PlaceholderText = "Filter providers...";
 
-        _lastSnapshot = _service.GetUsageSnapshot();
+        _lastSnapshot = _service.GetUsageSnapshot(allowCliFetch: false);
         _cachedItems = BuildItems(_lastSnapshot);
 
         _service.Updated += OnServiceUpdated;
@@ -50,6 +50,7 @@ internal sealed partial class AiDockPickerPage : ListPage, IDisposable
 
     public override IListItem[] GetItems()
     {
+        _ = _service.GetUsageSnapshot(forceRefresh: false, allowCliFetch: true);
         lock (_lock)
         {
             return _cachedItems;

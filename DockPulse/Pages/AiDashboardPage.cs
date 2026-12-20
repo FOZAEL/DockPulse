@@ -24,6 +24,7 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
     private List<InMemoryRandomAccessStream> _retiringStreams = [];
     private int _refreshQueued;
     private int _isRefreshing;
+    private int _opened;
 
     public Action? OnManualRefresh { get; set; }
 
@@ -42,11 +43,11 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
         [
             new CommandContextItem(new ActionCommand(
                 "Show 5-Hour Window",
-                () => _dockSettings.SetShowWeeklyCompare(false),
+                () => SelectCompareWindow(weekly: false),
                 new IconInfo("\uE823"))),
             new CommandContextItem(new ActionCommand(
                 "Show Weekly Limit",
-                () => _dockSettings.SetShowWeeklyCompare(true),
+                () => SelectCompareWindow(weekly: true),
                 new IconInfo("\uE8C0"))),
             new CommandContextItem(new ActionCommand(
                 "Refresh AI Usage",
@@ -58,7 +59,7 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
                 new IconInfo("\uE774"))),
         ];
 
-        var initial = _service.GetUsageSnapshot();
+        var initial = _service.GetUsageSnapshot(allowCliFetch: false);
         var nowUtc = DateTimeOffset.UtcNow;
         string initialUri = AiUsageChartRenderer.RenderCompareCardDataUri(
             initial,
@@ -70,11 +71,17 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
 
         _service.Updated += RequestRefresh;
         _dockSettings.CompareWindowChanged += RequestRefresh;
-        RequestRefresh();
     }
 
     public override IContent[] GetContent()
     {
+        // Trigger lazy CLI check and sharp PNG render the first time the dashboard is opened
+        _ = _service.GetUsageSnapshot(forceRefresh: false, allowCliFetch: true);
+        if (Interlocked.Exchange(ref _opened, 1) == 0)
+        {
+            RequestRefresh();
+        }
+
         lock (_stateLock)
         {
             return _cachedContent;
@@ -193,11 +200,11 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
     {
         if (string.Equals(actionId, "5h", StringComparison.OrdinalIgnoreCase))
         {
-            _dockSettings.SetShowWeeklyCompare(false);
+            SelectCompareWindow(weekly: false);
         }
         else if (string.Equals(actionId, "week", StringComparison.OrdinalIgnoreCase))
         {
-            _dockSettings.SetShowWeeklyCompare(true);
+            SelectCompareWindow(weekly: true);
         }
         else if (string.Equals(actionId, "refresh", StringComparison.OrdinalIgnoreCase))
         {
@@ -205,6 +212,12 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
         }
 
         return CommandResult.KeepOpen();
+    }
+
+    private void SelectCompareWindow(bool weekly)
+    {
+        _dockSettings.SetShowWeeklyCompare(weekly);
+        DockPulseHelpers.ShowInlineToast(weekly ? "Saved Compare view: Weekly" : "Saved Compare view: 5h");
     }
 
     private void TriggerRefresh()

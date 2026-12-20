@@ -27,6 +27,7 @@
     --toolbar: #ffffff; --input: rgba(255, 255, 255, .8);
     --shadow: 0 18px 50px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
     --md-table: rgba(0, 0, 0, .03);
+    --net-down: #0284c7; --net-up: #7c3aed;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -42,6 +43,7 @@
       --toolbar: #1c1c1c; --input: rgba(255, 255, 255, .05);
       --shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
       --md-table: rgba(255, 255, 255, .03);
+      --net-down: #38bdf8; --net-up: #a78bfa;
       color-scheme: dark;
     }
   }
@@ -57,6 +59,7 @@
     --toolbar: #1c1c1c; --input: rgba(255, 255, 255, .05);
     --shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
     --md-table: rgba(255, 255, 255, .03);
+    --net-down: #38bdf8; --net-up: #a78bfa;
     color-scheme: dark;
   }
 
@@ -330,8 +333,11 @@
         <option value="normal">Normal</option>
         <option value="net_dashboard">Network: dashboard (this month)</option>
         <option value="football_live">Football: Man United playing (67')</option>
+        <option value="football_ucl">Football: Champions League (in 2d)</option>
         <option value="football_ft">Football: full time</option>
         <option value="football_none">Football: no teams yet</option>
+        <option value="anime_airing">Anime: upcoming episodes</option>
+        <option value="anime_none">Anime: no anime yet</option>
         <option value="cal_persian">Calendar: Persian main (Hamal names)</option>
         <option value="cal_qamari">Calendar: Qamari main</option>
         <option value="loc_vpn">Location: on a VPN (Frankfurt)</option>
@@ -487,6 +493,8 @@ const AI_LOGOS = {
   codex: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19"/><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19" transform="rotate(60 12 12)"/><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19" transform="rotate(120 12 12)"/><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19" transform="rotate(180 12 12)"/><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19" transform="rotate(240 12 12)"/><path d="M13.18 9.95H9.9A3.45 3.45 0 1 1 13.09 5.19" transform="rotate(300 12 12)"/></g></svg>',
   // Cursor monochrome isometric cube/hexagon mark (follows currentColor for light/dark themes)
   cursor: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-opacity="0.22" d="M12 1.8L20.8 6.9V17.1L12 22.2L3.2 17.1V6.9Z"/><path fill="currentColor" fill-opacity="0.4" d="M3.2 6.9L12 12V22.2L3.2 17.1Z"/><path fill="currentColor" fill-opacity="0.7" d="M20.8 6.9L12 22.2V12Z"/><path fill="currentColor" d="M3.2 6.9H20.8L12 12Z"/><path fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round" stroke-opacity="0.55" d="M12 1.8L20.8 6.9V17.1L12 22.2L3.2 17.1V6.9Z"/></svg>',
+  // Network Usage custom mark: cyan download + violet upload transfer arrows matching NetworkChartRenderer
+  network: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="var(--net-down)" fill-opacity="0.12" stroke="var(--net-down)" stroke-opacity="0.34" stroke-width="1.2"/><g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path stroke="var(--net-down)" d="M8.5 6V18M5.2 14.7L8.5 18L11.8 14.7"/><path stroke="var(--net-up)" d="M15.5 18V6M12.2 9.3L15.5 6L18.8 9.3"/></g></svg>',
 };
 
 const logo = id => ({ logo: id });
@@ -497,6 +505,11 @@ function iconHtml(icon) {
     const t = FOOTBALL_TEAMS[icon.crest];
     if (!t) return "";
     return `<svg aria-hidden="true" viewBox="0 0 20 20" width="1em" height="1em"><circle cx="10" cy="10" r="9" fill="${t.bg}" stroke="rgba(255,255,255,.85)" stroke-width="1"/><text x="10" y="10.5" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="${t.abbr.length > 3 ? 4.6 : 5.6}" fill="${t.fg}">${t.abbr}</text></svg>`;
+  }
+  if (typeof icon === "object" && icon.anime) {
+    const a = ANIME_CATALOG[icon.anime];
+    if (!a) return "";
+    return `<svg aria-hidden="true" viewBox="0 0 20 20" width="1em" height="1em"><rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="${a.bg}" stroke="rgba(255,255,255,.7)" stroke-width="1"/><text x="10" y="10.6" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="${a.abbr.length > 2 ? 5.2 : 6.2}" fill="${a.fg}">${a.abbr}</text></svg>`;
   }
   if (typeof icon === "object" && icon.logo) {
     const raw = AI_LOGOS[icon.logo];
@@ -685,6 +698,7 @@ function resolveLocation() {
 /* Football band (Services/FootballService.cs). Scores come from ESPN's public scoreboard in the app.
    The preview draws crest stand-ins (initials on club colours); the app shows the real crests. */
 const FOOTBALL_LEAGUES = [
+  { id: "uefa.champions", name: "Champions League" },
   { id: "eng.1", name: "Premier League" },
   { id: "esp.1", name: "LaLiga" },
   { id: "ita.1", name: "Serie A" },
@@ -694,24 +708,28 @@ const FOOTBALL_LEAGUES = [
   { id: "ksa.1", name: "Saudi Pro League" },
 ];
 const FOOTBALL_TEAMS = {
-  "man-united": { name: "Manchester United", short: "Man United", abbr: "MUN", bg: "#da291c", fg: "#ffe500", league: "eng.1" },
-  "man-city": { name: "Manchester City", short: "Man City", abbr: "MCI", bg: "#6cabdd", fg: "#ffffff", league: "eng.1" },
-  "liverpool": { name: "Liverpool", short: "Liverpool", abbr: "LIV", bg: "#c8102e", fg: "#ffffff", league: "eng.1" },
-  "arsenal": { name: "Arsenal", short: "Arsenal", abbr: "ARS", bg: "#ef0107", fg: "#ffffff", league: "eng.1" },
+  "man-united": { name: "Manchester United", short: "Man United", abbr: "MUN", bg: "#da291c", fg: "#ffe500", league: "eng.1", ucl: true },
+  "man-city": { name: "Manchester City", short: "Man City", abbr: "MCI", bg: "#6cabdd", fg: "#ffffff", league: "eng.1", ucl: true },
+  "liverpool": { name: "Liverpool", short: "Liverpool", abbr: "LIV", bg: "#c8102e", fg: "#ffffff", league: "eng.1", ucl: true },
+  "arsenal": { name: "Arsenal", short: "Arsenal", abbr: "ARS", bg: "#ef0107", fg: "#ffffff", league: "eng.1", ucl: true },
   "chelsea": { name: "Chelsea", short: "Chelsea", abbr: "CHE", bg: "#034694", fg: "#ffffff", league: "eng.1" },
   "brentford": { name: "Brentford", short: "Brentford", abbr: "BRE", bg: "#e30613", fg: "#ffffff", league: "eng.1" },
   "nottm-forest": { name: "Nottingham Forest", short: "Nottm Forest", abbr: "NFO", bg: "#dd0000", fg: "#ffffff", league: "eng.1" },
   "everton": { name: "Everton", short: "Everton", abbr: "EVE", bg: "#003399", fg: "#ffffff", league: "eng.1" },
-  "real-madrid": { name: "Real Madrid", short: "Real Madrid", abbr: "RMA", bg: "#febe10", fg: "#00529f", league: "esp.1" },
-  "barcelona": { name: "Barcelona", short: "Barcelona", abbr: "BAR", bg: "#a50044", fg: "#edbb00", league: "esp.1" },
-  "atletico": { name: "Atlético Madrid", short: "Atlético", abbr: "ATM", bg: "#cb3524", fg: "#ffffff", league: "esp.1" },
-  "inter": { name: "Internazionale", short: "Inter", abbr: "INT", bg: "#0068a8", fg: "#000000", league: "ita.1" },
-  "milan": { name: "AC Milan", short: "AC Milan", abbr: "MIL", bg: "#fb090b", fg: "#000000", league: "ita.1" },
-  "juventus": { name: "Juventus", short: "Juventus", abbr: "JUV", bg: "#000000", fg: "#ffffff", league: "ita.1" },
-  "bayern": { name: "Bayern Munich", short: "Bayern", abbr: "BAY", bg: "#dc052d", fg: "#ffffff", league: "ger.1" },
-  "dortmund": { name: "Borussia Dortmund", short: "Dortmund", abbr: "BVB", bg: "#fde100", fg: "#000000", league: "ger.1" },
-  "psg": { name: "Paris Saint-Germain", short: "PSG", abbr: "PSG", bg: "#004170", fg: "#da291c", league: "fra.1" },
+  "real-madrid": { name: "Real Madrid", short: "Real Madrid", abbr: "RMA", bg: "#febe10", fg: "#00529f", league: "esp.1", ucl: true },
+  "barcelona": { name: "Barcelona", short: "Barcelona", abbr: "BAR", bg: "#a50044", fg: "#edbb00", league: "esp.1", ucl: true },
+  "atletico": { name: "Atlético Madrid", short: "Atlético", abbr: "ATM", bg: "#cb3524", fg: "#ffffff", league: "esp.1", ucl: true },
+  "inter": { name: "Internazionale", short: "Inter", abbr: "INT", bg: "#0068a8", fg: "#000000", league: "ita.1", ucl: true },
+  "milan": { name: "AC Milan", short: "AC Milan", abbr: "MIL", bg: "#fb090b", fg: "#000000", league: "ita.1", ucl: true },
+  "juventus": { name: "Juventus", short: "Juventus", abbr: "JUV", bg: "#000000", fg: "#ffffff", league: "ita.1", ucl: true },
+  "bayern": { name: "Bayern Munich", short: "Bayern", abbr: "BAY", bg: "#dc052d", fg: "#ffffff", league: "ger.1", ucl: true },
+  "dortmund": { name: "Borussia Dortmund", short: "Dortmund", abbr: "BVB", bg: "#fde100", fg: "#000000", league: "ger.1", ucl: true },
+  "psg": { name: "Paris Saint-Germain", short: "PSG", abbr: "PSG", bg: "#004170", fg: "#da291c", league: "fra.1", ucl: true },
   "marseille": { name: "Marseille", short: "Marseille", abbr: "OM", bg: "#2faee0", fg: "#ffffff", league: "fra.1" },
+  "benfica": { name: "SL Benfica", short: "Benfica", abbr: "SLB", bg: "#e30613", fg: "#ffffff", league: "uefa.champions", ucl: true },
+  "sporting": { name: "Sporting CP", short: "Sporting CP", abbr: "SCP", bg: "#008057", fg: "#ffffff", league: "uefa.champions", ucl: true },
+  "ajax": { name: "AFC Ajax", short: "Ajax", abbr: "AJX", bg: "#d2122e", fg: "#ffffff", league: "uefa.champions", ucl: true },
+  "celtic": { name: "Celtic FC", short: "Celtic", abbr: "CEL", bg: "#018749", fg: "#ffffff", league: "uefa.champions", ucl: true },
   "inter-miami": { name: "Inter Miami CF", short: "Inter Miami", abbr: "MIA", bg: "#f7b5cd", fg: "#231f20", league: "usa.1" },
   "la-galaxy": { name: "LA Galaxy", short: "LA Galaxy", abbr: "LA", bg: "#00245d", fg: "#ffd200", league: "usa.1" },
   "lafc": { name: "LAFC", short: "LAFC", abbr: "LAFC", bg: "#000000", fg: "#c39e6d", league: "usa.1" },
@@ -729,9 +747,28 @@ const FOOTBALL_STARS = [
 const leagueName = id => (FOOTBALL_LEAGUES.find(l => l.id === id) || { name: "Champions League" }).name;
 const at = (dayOffset, hhmm) => { const [h, m] = hhmm.split(":").map(Number); const d = new Date(MOCK_DATE.year, MOCK_DATE.month, MOCK_DATE.day + dayOffset); d.setHours(h, m, 0, 0); return d; };
 
+function formatCountdown(target, now) {
+  const totalMins = Math.floor((target - now) / 60000);
+  if (totalMins <= 0) return "";
+  if (totalMins < 60) return `${totalMins}m`;
+  if (totalMins < 1440) {
+    const h = Math.floor(totalMins / 60), m = totalMins % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  }
+  return `${Math.floor(totalMins / 1440)}d`;
+}
+
 // Matches of the mock user's teams; the scenario changes today's match
 function footballMatches() {
   const s = state.scenario;
+  if (s === "football_ucl") {
+    return [
+      { id: "u1", home: "real-madrid", away: "bayern", league: "uefa.champions", kickoff: at(2, "20:00"), state: "pre" },
+      { id: "u2", home: "arsenal", away: "inter", league: "uefa.champions", kickoff: at(3, "20:00"), state: "pre" },
+      { id: "u3", home: "man-united", away: "benfica", league: "uefa.champions", kickoff: at(-5, "20:00"), state: "post", hs: 2, as: 1 },
+      { id: "r1", home: "real-madrid", away: "barcelona", league: "esp.1", kickoff: at(-3, "21:00"), state: "post", hs: 3, as: 1 },
+    ].filter(m => state.football.teams.includes(m.home) || state.football.teams.includes(m.away));
+  }
   const todayMatch = s === "football_live"
     ? { id: "m1", home: "man-united", away: "brentford", league: "eng.1", kickoff: at(0, "12:30"), state: "in", minute: 67, hs: 1, as: 2 }
     : s === "football_ft"
@@ -740,16 +777,17 @@ function footballMatches() {
   return [
     todayMatch,
     { id: "m2", home: "al-hazem", away: "al-nassr", league: "ksa.1", kickoff: at(1, "15:15"), state: "pre" },
+    { id: "u1", home: "real-madrid", away: "bayern", league: "uefa.champions", kickoff: at(2, "20:00"), state: "pre" },
     { id: "m3", home: "inter-miami", away: "nycfc", league: "usa.1", kickoff: at(3, "02:30"), state: "pre" },
     { id: "r1", home: "al-nassr", away: "al-ittihad", league: "ksa.1", kickoff: at(-2, "18:00"), state: "post", hs: 3, as: 0 },
+    { id: "u3", home: "man-united", away: "benfica", league: "uefa.champions", kickoff: at(-5, "20:00"), state: "post", hs: 2, as: 1 },
     { id: "r2", home: "everton", away: "man-united", league: "eng.1", kickoff: at(-7, "16:00"), state: "post", hs: 1, as: 2 },
     { id: "r3", home: "inter-miami", away: "la-galaxy", league: "usa.1", kickoff: at(-4, "03:00"), state: "post", hs: 1, as: 1 },
   ].filter(m => state.football.teams.includes(m.home) || state.football.teams.includes(m.away));
 }
 function myTeamIn(m) { return state.football.teams.includes(m.home) ? m.home : m.away; }
-function matchWhen(m) {
+function formatWhenDate(k) {
   const now = nowDate();
-  const k = m.kickoff;
   const dayDiff = Math.round((new Date(k.getFullYear(), k.getMonth(), k.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
   const time = `${String(k.getHours()).padStart(2, "0")}:${String(k.getMinutes()).padStart(2, "0")}`;
   if (dayDiff === 0) return `Today ${time}`;
@@ -758,15 +796,17 @@ function matchWhen(m) {
   if (dayDiff > 1 && dayDiff < 7) return `${WEEKDAYS_SHORT[k.getDay()]} ${time}`;
   return `${WEEKDAYS_SHORT[k.getDay()]} ${k.getDate()} ${MONTHS[k.getMonth()].slice(0, 3)}`;
 }
+function matchWhen(m) { return formatWhenDate(m.kickoff); }
 function matchScore(m) { return `${m.hs} – ${m.as}`; }
 function matchTitle(m) {
   const h = FOOTBALL_TEAMS[m.home].short, a = FOOTBALL_TEAMS[m.away].short;
   return m.state === "pre" ? `${h} vs ${a}` : `${h} ${m.hs}–${m.as} ${a}`;
 }
-function matchTag(m) {
-  if (m.state === "in") return { text: `LIVE ${m.minute}'`, tone: "ok" };
-  if (m.state === "post") return { text: "FT", tone: "default" };
-  return matchWhen(m);
+function matchTags(m) {
+  if (m.state === "in") return [{ text: `LIVE ${m.minute}'`, tone: "ok" }];
+  if (m.state === "post") return [{ text: "FT", tone: "default" }];
+  const cd = formatCountdown(m.kickoff, nowDate());
+  return cd ? [matchWhen(m), { text: cd, tone: "accent" }] : [matchWhen(m)];
 }
 // What the Dock shows: a live match first, then a result from the last 12 hours, then the next match
 function dockMatch() {
@@ -780,6 +820,30 @@ function dockMatch() {
 }
 const crestIcon = id => ({ crest: id });
 
+/* Anime band (Services/AnimeService.cs). Upcoming episode schedules come from AniList's public GraphQL API. */
+const ANIME_CATALOG = {
+  "one-piece": { id: "one-piece", title: "One Piece", short: "One Piece", abbr: "OP", bg: "#d97706", fg: "#ffffff", format: "TV", duration: 24, totalEps: null, status: "RELEASING", nextEp: 1123, airAt: at(0, "19:06"), score: 88, section: "Popular airing", url: "https://anilist.co/anime/21" },
+  "solo-leveling": { id: "solo-leveling", title: "Solo Leveling Season 2", short: "Solo Leveling S2", abbr: "SL", bg: "#2563eb", fg: "#ffffff", format: "TV", duration: 24, totalEps: 13, status: "RELEASING", nextEp: 8, airAt: at(2, "18:00"), score: 87, section: "Popular airing", url: "https://anilist.co/anime/176496" },
+  "dandadan": { id: "dandadan", title: "DAN DA DAN", short: "DAN DA DAN", abbr: "DD", bg: "#e11d48", fg: "#ffffff", format: "TV", duration: 24, totalEps: 12, status: "RELEASING", nextEp: 9, airAt: at(3, "19:00"), score: 85, section: "Popular airing", url: "https://anilist.co/anime/171018" },
+  "apothecary": { id: "apothecary", title: "The Apothecary Diaries S2", short: "Apothecary S2", abbr: "AD", bg: "#059669", fg: "#ffffff", format: "TV", duration: 24, totalEps: 24, status: "RELEASING", nextEp: 14, airAt: at(1, "20:15"), score: 89, section: "Popular airing", url: "https://anilist.co/anime/176301" },
+  "sakamoto-days": { id: "sakamoto-days", title: "SAKAMOTO DAYS", short: "Sakamoto Days", abbr: "SD", bg: "#ea580c", fg: "#ffffff", format: "TV", duration: 24, totalEps: 11, status: "RELEASING", nextEp: 10, airAt: at(4, "21:00"), score: 80, section: "Popular airing", url: "https://anilist.co/anime/177709" },
+  "frieren": { id: "frieren", title: "Frieren: Beyond Journey's End S2", short: "Frieren S2", abbr: "FR", bg: "#7c3aed", fg: "#ffffff", format: "TV", duration: 24, totalEps: 24, status: "RELEASING", nextEp: 5, airAt: at(5, "19:30"), score: 92, section: "Popular airing", url: "https://anilist.co/anime/182255" },
+  "rezero": { id: "rezero", title: "Re:ZERO Season 3", short: "Re:ZERO S3", abbr: "RZ", bg: "#4f46e5", fg: "#ffffff", format: "TV", duration: 25, totalEps: 16, status: "RELEASING", nextEp: 12, airAt: at(2, "19:30"), score: 84, section: "Popular airing", url: "https://anilist.co/anime/163134" },
+  "bleach": { id: "bleach", title: "BLEACH: Thousand-Year Blood War", short: "BLEACH TYBW", abbr: "BL", bg: "#1e293b", fg: "#38bdf8", format: "TV", duration: 24, totalEps: 14, status: "RELEASING", nextEp: 11, airAt: at(5, "18:30"), score: 88, section: "Popular airing", url: "https://anilist.co/anime/169755" },
+  "jjk": { id: "jjk", title: "Jujutsu Kaisen: Culling Game", short: "Jujutsu Kaisen", abbr: "JK", bg: "#991b1b", fg: "#fde047", format: "TV", duration: 24, totalEps: null, status: "NOT_YET_RELEASED", nextEp: 1, airAt: at(18, "21:00"), score: null, section: "Upcoming", url: "https://anilist.co/anime/172463" },
+  "kaiju-8": { id: "kaiju-8", title: "Kaiju No. 8 Season 2", short: "Kaiju No. 8 S2", abbr: "K8", bg: "#0f766e", fg: "#ffffff", format: "TV", duration: 24, totalEps: null, status: "NOT_YET_RELEASED", nextEp: null, airAt: null, score: null, section: "Upcoming", url: "https://anilist.co/anime/178754" },
+};
+const ANIME_QUICK_PICKS = ["one-piece", "solo-leveling", "dandadan"];
+const animeIcon = id => ({ anime: id });
+function animeUpcoming() {
+  const now = nowDate();
+  return state.anime.list
+    .map(id => ANIME_CATALOG[id])
+    .filter(a => a && a.nextEp && a.airAt && a.airAt > now)
+    .sort((a, b) => a.airAt - b.airAt);
+}
+function dockAnime() { return animeUpcoming()[0] || null; }
+
 /* =====================================================================
    App state
    ===================================================================== */
@@ -789,13 +853,14 @@ const state = {
   clock: T("14:11"),
   netRange: "today",
   netLive: initNetLive(false),
-  aiWindow: "5h",
-  aiDock: "auto", // "auto" | "claude" | "antigravity" | "codex" (saved to aiusage.cfg, e.g. dock=claude)
+  aiWindow: (() => { try { return localStorage.getItem("dockpulse-preview-ai-window") === "week" ? "week" : "5h"; } catch (_) { return "5h"; } })(),
+  aiDock: "auto", // "auto" | "claude" | "antigravity" | "codex" (saved in settings.json aiUsage section)
   ai: { providers: null, refreshOffsetSec: 0, rnd: seeded(99) },
   prayer: { regionId: "kabul", methodId: "karachi", asr: "Hanafi", notifications: true },
-  wireless: { pinnedId: "mouse-pro-x2", pinnedName: "PRO X2 SUPERSTRIKE" },
+  wireless: { pinnedId: null, pinnedName: null },
   workFolder: { path: "C:\\Dev\\DockPulse" },
-  football: { teams: ["man-united", "al-nassr", "inter-miami"] }, // saved to football.cfg (ESPN team ids in the app)
+  football: { teams: ["man-united", "real-madrid", "al-nassr", "inter-miami"] }, // saved in settings.json football section
+  anime: { list: ["one-piece", "solo-leveling", "dandadan"] }, // saved in settings.json anime section
   calendarOffset: 0, // weeks away from this week on the Calendar page
   calendar: { main: "gregorian", persianNames: "afghan", qamariAdjust: 0 }, // saved to calendar.cfg: main=gregorian|persian|qamari, persian=afghan|iranian, qamari=-1|0|1
   today: {
@@ -1018,15 +1083,25 @@ function buildPrayer() {
 const devices = () => WIRELESS_SCENARIOS[state.scenario] || WIRELESS_SCENARIOS.normal;
 
 function resolveWireless() {
-  const list = devices();
+  // Always sort connected devices by lowest battery charge first (discharging before charging on ties)
+  const list = [...devices()].sort((a, b) => (a.pct - b.pct) || (Number(a.charging) - Number(b.charging)) || a.name.localeCompare(b.name));
+  const hasPin = Boolean(state.wireless.pinnedId);
   if (list.length === 0) {
-    return { list, active: null, pinnedMissing: false, pinnedName: state.wireless.pinnedName };
+    return { list, active: null, pinned: hasPin, pinnedMissing: hasPin, pinnedName: state.wireless.pinnedName };
   }
-  const pinned = list.find(d => d.id === state.wireless.pinnedId);
-  if (pinned) {
-    return { list, active: pinned, pinnedMissing: false, pinnedName: pinned.name };
+  if (hasPin) {
+    const pinned = list.find(d => d.id === state.wireless.pinnedId);
+    if (pinned) {
+      return { list, active: pinned, pinned: true, pinnedMissing: false, pinnedName: pinned.name };
+    }
+    return { list, active: list[0], pinned: true, pinnedMissing: true, pinnedName: state.wireless.pinnedName };
   }
-  return { list, active: list[0], pinnedMissing: Boolean(state.wireless.pinnedId), pinnedName: state.wireless.pinnedName };
+  return { list, active: list[0], pinned: false, pinnedMissing: false, pinnedName: null };
+}
+
+function setAiWindow(win) {
+  state.aiWindow = win === "week" ? "week" : "5h";
+  try { localStorage.setItem("dockpulse-preview-ai-window", state.aiWindow); } catch (_) { /* storage unavailable */ }
 }
 
 const pctTone = pct => (pct === 0 ? "danger" : pct <= 25 ? "warn" : "");
@@ -1222,11 +1297,12 @@ const PAGES = {
       kind: "list", name: "Home", title: "Command Palette", icon: "",
       placeholder: "Search for apps and commands...",
       items: [
-        { icon: "", title: "Wireless Device Batteries", subtitle: "View battery levels of Bluetooth, BLE, AirPods, Logitech LIGHTSPEED/Bolt/Unifying, and Xbox devices", tags: ["DockPulse"], cmd: { name: "Wireless Devices", ...go("wireless") } },
-        { icon: "", title: "Network Usage (Today & This Month)", subtitle: "View network data consumption and usage graphs for today (since midnight) and this month", tags: ["DockPulse"], cmd: { name: "Network Usage", ...go("network") } },
+        { icon: "", title: "Wireless Device Batteries", subtitle: "Shows lowest wireless battery by default; pin any Bluetooth, AirPods, Logitech, or Xbox device", tags: ["DockPulse"], cmd: { name: "Wireless Devices", ...go("wireless") } },
+        { icon: logo("network"), title: "Network Usage (Today & This Month)", subtitle: "View network data consumption and usage graphs for today (since midnight) and this month", tags: ["DockPulse"], cmd: { name: "Network Usage", ...go("network") } },
         { icon: "", title: "My Location (Public IP)", subtitle: "City, country and network provider of your current public IP, including when you're on a VPN", tags: ["DockPulse"], cmd: { name: "My Location", ...go("location") } },
         { icon: "", title: "Prayer Times", subtitle: "Countdown to next prayer time with selectable regions, calculation methods, and notifications", tags: ["DockPulse"], cmd: { name: "Prayer Times", ...go("prayer") } },
-        { icon: "\uE734", title: "Football", subtitle: "Live scores and next matches for your teams: European leagues, MLS and Saudi Pro League", tags: ["DockPulse"], cmd: { name: "Football", ...go("football") } },
+        { icon: "\uE734", title: "Football", subtitle: "Live scores and next matches for your teams: Champions League, European leagues, MLS and Saudi Pro League", tags: ["DockPulse"], cmd: { name: "Football", ...go("football") } },
+        { icon: "\uE8B2", title: "Anime", subtitle: "Upcoming episode countdowns and local air dates for your anime list", tags: ["DockPulse"], cmd: { name: "Anime", ...go("anime") } },
         { icon: "\uE787", title: "Calendar", subtitle: "Today's date, week number and a month calendar", tags: ["DockPulse"], cmd: { name: "Calendar", ...go("calendar") } },
         { icon: "\uE99A", title: "AI Usage Limits", subtitle: "5-hour session and weekly remaining limits for Claude, Antigravity, and Codex", tags: ["DockPulse"], cmd: { name: "AI Usage", ...go("aiUsage") } },
         { icon: "\uE9D5", title: "Today — Daily Checklist", subtitle: "Daily habits, water counter, coffee reminder, and midnight-resetting tasks", tags: ["DockPulse"], cmd: { name: "Today", ...go("today") } },
@@ -1272,46 +1348,58 @@ const PAGES = {
   wireless() {
     const w = resolveWireless();
     const items = [];
-    if (w.list.length === 0) {
-      items.push({ icon: "", title: "No wireless devices with battery reporting found", subtitle: "Connect a Bluetooth/BLE device, Logitech LIGHTSPEED/Bolt/Unifying device, or Xbox controller", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
-    } else {
-      if (w.pinnedMissing && w.active) {
-        items.push({
-          section: "Dock Selection",
-          icon: "\uE7BA",
-          title: `${w.pinnedName} (Disconnected)`,
-          subtitle: `Pinned for Dock • Falling back to ${w.active.name}`,
-          tags: [{ text: "Pinned", tone: "warn" }, { text: "Offline", tone: "danger" }],
-          cmd: { name: `Pin ${w.active.name} Instead`, run: () => { state.wireless = { pinnedId: w.active.id, pinnedName: w.active.name }; toast(`Dock now shows ${w.active.name}`); } },
-          more: [
-            { icon: "\uE72C", ...refresh("Refresh Battery Levels") },
-            { icon: "\uE713", ...uri("Open Bluetooth Settings", "ms-settings:bluetooth") },
-          ],
-        });
+    const unpinCmd = () => {
+      state.wireless = { pinnedId: null, pinnedName: null };
+      toast("Unpinned • Dock shows lowest battery");
+    };
+    if (w.pinnedMissing) {
+      const more = [];
+      if (w.active) {
+        more.push({ icon: "\uE718", name: `Pin ${w.active.name} Instead`, run: () => { state.wireless = { pinnedId: w.active.id, pinnedName: w.active.name }; toast(`Pinned ${w.active.name} to Dock`); } });
       }
+      more.push(
+        { icon: "\uE72C", ...refresh("Refresh Battery Levels") },
+        { icon: "\uE713", ...uri("Open Bluetooth Settings", "ms-settings:bluetooth") },
+      );
+      items.push({
+        section: "Dock Selection",
+        icon: "\uE7BA",
+        title: `${w.pinnedName} (Disconnected)`,
+        subtitle: w.active
+          ? `Pinned for Dock • Falling back to ${w.active.name} (${w.active.pct}% lowest)`
+          : "Pinned for Dock • No other connected devices",
+        tags: [{ text: "Pinned", tone: "warn" }, { text: "Offline", tone: "danger" }],
+        cmd: { name: "Unpin (Show Lowest)", run: unpinCmd },
+        more,
+      });
+    }
+    if (w.list.length === 0) {
+      items.push({ section: w.pinnedMissing ? "Connected Devices" : "", icon: "", title: "No wireless devices with battery reporting found", subtitle: "Connect a Bluetooth/BLE device, Logitech LIGHTSPEED/Bolt/Unifying device, or Xbox controller", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
+    } else {
       for (const d of w.list) {
         const isPinned = d.id === state.wireless.pinnedId;
         const isFallback = w.pinnedMissing && w.active && d.id === w.active.id;
+        const isAutoLowest = !w.pinned && w.active && d.id === w.active.id;
         const tags = [`${d.pct}%`];
-        if (isPinned && !w.pinnedMissing) tags.push({ text: "Shown in Dock", tone: "accent" });
+        if (isPinned && !w.pinnedMissing) tags.push({ text: "Pinned • In Dock", tone: "accent" });
         else if (isFallback) tags.push({ text: "Fallback in Dock", tone: "warn" });
+        else if (isAutoLowest) tags.push({ text: "Lowest • In Dock", tone: "accent" });
         if (d.charging) tags.push({ text: "Wired / Charging", tone: "ok" });
         else if (d.pct <= 20) tags.push({ text: "Low Battery", tone: "danger" });
+        const more = [];
+        if (w.pinned) more.push({ icon: "\uE77A", name: "Auto: Show Lowest Battery", run: unpinCmd });
+        more.push(
+          { icon: "\uE713", ...uri("Open Bluetooth Settings", "ms-settings:bluetooth") },
+          { icon: "\uE72C", ...refresh("Refresh Battery Levels") },
+        );
         items.push({
           section: w.pinnedMissing ? "Connected Devices" : "",
           icon: deviceGlyph(d.kind), title: d.name, tags,
           subtitle: d.detail ? `${d.conn} • ${d.detail}` : `${d.conn} • Battery: ${d.pct}%`,
-          cmd: {
-            name: isPinned ? "Shown in Dock" : "Show in Dock",
-            run: () => {
-              state.wireless = { pinnedId: d.id, pinnedName: d.name };
-              toast(isPinned ? `${d.name} is already shown in Dock` : `Dock now shows ${d.name}`);
-            },
-          },
-          more: [
-            { icon: "\uE713", ...uri("Open Bluetooth Settings", "ms-settings:bluetooth") },
-            { icon: "\uE72C", ...refresh("Refresh Battery Levels") },
-          ],
+          cmd: isPinned
+            ? { name: "Unpin (Show Lowest)", run: unpinCmd }
+            : { name: "Pin to Dock", run: () => { state.wireless = { pinnedId: d.id, pinnedName: d.name }; toast(`Pinned ${d.name} to Dock`); } },
+          more,
         });
       }
     }
@@ -1338,13 +1426,13 @@ const PAGES = {
       title: `${s.monthLabel} (Daily Usage)`,
       body: `![Monthly Daily Usage](chart:month)\n\n**Total:** ${formatBytes(s.totalMonth)}  \n**Download:** ${formatBytes(s.rxMonth)}  •  **Upload:** ${formatBytes(s.txMonth)}  \n**Daily Average:** ${formatBytes(avg)}  •  **Peak Day:** ${peakDay}`,
     };
-    const openDataSettings = { icon: "", ...uri("Open Data Usage Settings", "ms-settings:datausage") };
+    const openDataSettings = { icon: logo("network"), ...uri("Open Data Usage Settings", "ms-settings:datausage") };
     const rowMore = [
       { icon: "", ...refresh("Refresh Now") },
     ];
     const items = [
       { icon: "", title: `Today (since 00:00): ${formatBytes(s.totalToday)}`, subtitle: `↓ ${formatBytes(s.rxToday)}   •   ↑ ${formatBytes(s.txToday)}`, tags: ["Today"], details: todayDetails, cmd: { name: "Open Dashboard", run: () => { state.netRange = "today"; openPage("networkDashboard", false); } }, more: rowMore },
-      { icon: "", title: `This Month (${s.monthLabel}): ${formatBytes(s.totalMonth)}`, subtitle: `↓ ${formatBytes(s.rxMonth)}   •   ↑ ${formatBytes(s.txMonth)}`, tags: ["Month"], details: monthDetails, cmd: { name: "Open Dashboard", run: () => { state.netRange = "month"; openPage("networkDashboard", false); } }, more: rowMore },
+      { icon: "\uE787", title: `This Month (${s.monthLabel}): ${formatBytes(s.totalMonth)}`, subtitle: `↓ ${formatBytes(s.rxMonth)}   •   ↑ ${formatBytes(s.txMonth)}`, tags: ["Month"], details: monthDetails, cmd: { name: "Open Dashboard", run: () => { state.netRange = "month"; openPage("networkDashboard", false); } }, more: rowMore },
     ];
     s.adapters.forEach((a, i) => {
       const key = "adapter" + i;
@@ -1364,7 +1452,7 @@ const PAGES = {
     });
     items.push({ icon: "", title: "Refresh Network Usage", subtitle: `Last updated at ${s.updatedAt}`, details: todayDetails, cmd: refresh("Refresh Now") });
     items.push({ icon: "", title: "Open Windows Data Usage Settings", subtitle: "View per-app usage breakdown in Windows Settings", details: monthDetails, cmd: uri("Open Windows Data Usage", "ms-settings:datausage") });
-    return { kind: "list", name: "Network Usage", title: "Network Data Usage (Today & This Month)", icon: "", placeholder: "Filter network adapters...", showDetails: true, charts, items };
+    return { kind: "list", name: "Network Usage", title: "Network Data Usage (Today & This Month)", icon: logo("network"), placeholder: "Filter network adapters...", showDetails: true, charts, items };
   },
 
   networkDashboard() {
@@ -1398,7 +1486,7 @@ const PAGES = {
       kind: "content",
       name: "Network Dashboard",
       title: `Network Dashboard  •  ${rangeLabel}`,
-      icon: "\uE774",
+      icon: logo("network"),
       commands: [
         { icon: "\uE8BF", name: "Show Today", run: () => { state.netRange = "today"; } },
         { icon: "\uE787", name: "Show This Month", run: () => { state.netRange = "month"; } },
@@ -1446,7 +1534,7 @@ const PAGES = {
       return {
         kind: "list", name: "Football", title: "Football", icon: "\uE734", placeholder: "Filter matches and teams...",
         items: [
-          { icon: "\uE710", title: "Add your teams", subtitle: "Pick clubs from the big European leagues, MLS and the Saudi Pro League", cmd: { name: "Add Team", ...go("footballAdd") } },
+          { icon: "\uE710", title: "Add your teams", subtitle: "Pick clubs from Champions League, European leagues, MLS and the Saudi Pro League", cmd: { name: "Add Team", ...go("footballAdd") } },
           ...FOOTBALL_STARS.map(s => ({ icon: crestIcon(s.team), title: `Follow ${s.player}`, subtitle: `Adds ${FOOTBALL_TEAMS[s.team].name} (${leagueName(FOOTBALL_TEAMS[s.team].league)})`, cmd: { name: "Add Team", run: () => { state.football.teams.push(s.team); toast(`Added ${FOOTBALL_TEAMS[s.team].name}`); } } })),
           source,
         ],
@@ -1455,11 +1543,12 @@ const PAGES = {
     const matchItem = (m, section) => {
       const key = "match-" + m.id;
       charts[key] = { kind: "match", match: m };
-      const extra = m.state === "in" ? `**Live:** ${m.minute}'  \n` : m.state === "post" ? "**Full time**  \n" : "";
+      const cd = m.state === "pre" ? formatCountdown(m.kickoff, nowDate()) : "";
+      const extra = m.state === "in" ? `**Live:** ${m.minute}'  \n` : m.state === "post" ? "**Full time**  \n" : (cd ? `**Starts in:** ${cd}  \n` : "");
       return {
         section, icon: crestIcon(myTeamIn(m)), title: matchTitle(m),
         subtitle: m.state === "pre" ? leagueName(m.league) : `${leagueName(m.league)}  •  ${m.state === "in" ? "Kicked off " + matchWhen(m).replace("Today ", "") : matchWhen(m)}`,
-        tags: [matchTag(m)],
+        tags: matchTags(m),
         details: { title: leagueName(m.league), body: `![Match](chart:${key})\n\n${extra}**Kickoff:** ${longDate(m.kickoff)}, ${String(m.kickoff.getHours()).padStart(2, "0")}:${String(m.kickoff.getMinutes()).padStart(2, "0")} (your time)` },
         cmd: uri("Open Match on ESPN", "https://www.espn.com/soccer/match/"),
         more: [{ icon: "\uE72C", name: "Refresh Scores", run: () => toast("Scores refreshed") }],
@@ -1481,7 +1570,7 @@ const PAGES = {
         more: [{ icon: "\uE74D", name: "Remove Team", run: () => { state.football.teams = state.football.teams.filter(x => x !== id); toast(`Removed ${t.name}`); } }],
       });
     }
-    items.push({ section: "My teams", icon: "\uE710", title: "Add Team...", subtitle: "European leagues, MLS and Saudi Pro League", cmd: { name: "Add Team", ...go("footballAdd") } });
+    items.push({ section: "My teams", icon: "\uE710", title: "Add Team...", subtitle: "Champions League, European leagues, MLS and Saudi Pro League", cmd: { name: "Add Team", ...go("footballAdd") } });
     items.push({ section: "About", icon: "\uE72C", title: "Refresh Scores", subtitle: "Last checked at 14:09", cmd: { name: "Refresh Now", run: () => toast("Scores refreshed") } });
     items.push(source);
     return { kind: "list", name: "Football", title: "Football", icon: "\uE734", placeholder: "Filter matches and teams...", showDetails: true, charts, items };
@@ -1501,11 +1590,130 @@ const PAGES = {
     }
     for (const lg of FOOTBALL_LEAGUES) {
       for (const [id, t] of Object.entries(FOOTBALL_TEAMS)) {
-        if (t.league !== lg.id) continue;
+        const inLeague = lg.id === "uefa.champions" ? Boolean(t.ucl) : t.league === lg.id;
+        if (!inLeague) continue;
         items.push({ section: lg.name, icon: crestIcon(id), title: t.name, subtitle: lg.name, tags: added(id), cmd: { name: state.football.teams.includes(id) ? "Remove Team" : "Add Team", run: toggle(id) } });
       }
     }
-    return { kind: "list", name: "Add Team", title: "Add Team", icon: "\uE710", placeholder: "Search teams...", items };
+    return { kind: "list", name: "Add Team", title: "Add Team", icon: "\uE710", placeholder: "Search teams or Champions League...", items };
+  },
+
+  anime() {
+    const now = nowDate();
+    const upcoming = animeUpcoming();
+    const charts = {};
+    const items = [];
+    const source = {
+      section: "About",
+      icon: "\uE72E",
+      title: "Schedule from AniList",
+      subtitle: "Checked every 30 minutes • exact episode air times in your local timezone",
+      cmd: uri("Open AniList", "https://anilist.co"),
+    };
+    if (state.anime.list.length === 0) {
+      return {
+        kind: "list", name: "Anime", title: "Anime", icon: "\uE8B2", placeholder: "Filter anime and episodes...",
+        items: [
+          { icon: "\uE710", title: "Add your anime", subtitle: "Search AniList to track upcoming episode countdowns and air dates", cmd: { name: "Add Anime", ...go("animeAdd") } },
+          ...ANIME_QUICK_PICKS.map(id => {
+            const a = ANIME_CATALOG[id];
+            const cd = a.airAt ? formatCountdown(a.airAt, now) : "";
+            return {
+              icon: animeIcon(id),
+              title: `Follow ${a.title}`,
+              subtitle: a.nextEp && a.airAt ? `Next: Episode ${a.nextEp} • ${formatWhenDate(a.airAt)}${cd ? " • " + cd : ""}` : "Popular airing",
+              cmd: { name: "Add Anime", run: () => { state.anime.list.push(id); toast(`Added ${a.title}`); } },
+            };
+          }),
+          source,
+        ],
+      };
+    }
+
+    for (const a of upcoming) {
+      const key = "anime-" + a.id;
+      const cd = formatCountdown(a.airAt, now);
+      const when = formatWhenDate(a.airAt);
+      charts[key] = { kind: "anime", anime: a, cd, when };
+      const epProgress = a.totalEps ? `Episode ${a.nextEp} of ${a.totalEps}` : `Episode ${a.nextEp} (Ongoing)`;
+      items.push({
+        section: "Airing soon",
+        icon: animeIcon(a.id),
+        title: `${a.short} — Ep ${a.nextEp}`,
+        subtitle: `${a.format} • ${a.duration}m${a.totalEps ? ` • ${a.totalEps} eps` : ""}`,
+        tags: cd ? [when, { text: cd, tone: "accent" }] : [when],
+        details: {
+          title: a.title,
+          body: `![${a.title}](chart:${key})\n\n**Next Episode:** ${epProgress}  \n**Starts in:** ${cd || "Starting soon"}  \n**Airs:** ${longDate(a.airAt)}, ${pad2(a.airAt.getHours())}:${pad2(a.airAt.getMinutes())} (your time)`,
+        },
+        cmd: uri("Open on AniList", a.url),
+        more: [
+          { icon: "\uE72C", name: "Refresh Schedule", run: () => toast("Anime schedule refreshed") },
+          { icon: "\uE74D", name: "Remove Anime", run: () => { state.anime.list = state.anime.list.filter(x => x !== a.id); toast(`Removed ${a.title}`); } },
+        ],
+      });
+    }
+
+    for (const id of state.anime.list) {
+      const a = ANIME_CATALOG[id];
+      if (!a) continue;
+      const cd = a.airAt ? formatCountdown(a.airAt, now) : "";
+      const when = a.airAt ? formatWhenDate(a.airAt) : "";
+      const sub = a.nextEp && a.airAt
+        ? `Next: Ep ${a.nextEp}  •  ${when}${cd ? ` (${cd})` : ""}`
+        : (a.status === "NOT_YET_RELEASED" ? "Not yet aired • Release date TBA" : "No upcoming episode scheduled");
+      const key = "anime-" + a.id;
+      if (!charts[key]) charts[key] = { kind: "anime", anime: a, cd, when };
+      items.push({
+        section: "My anime",
+        icon: animeIcon(id),
+        title: a.title,
+        subtitle: sub,
+        tags: a.nextEp ? [`Ep ${a.nextEp}`] : ["TBA"],
+        details: {
+          title: a.title,
+          body: `![${a.title}](chart:${key})\n\n${a.nextEp && a.airAt ? `**Next Episode:** Episode ${a.nextEp}  \n**Airs:** ${longDate(a.airAt)}, ${pad2(a.airAt.getHours())}:${pad2(a.airAt.getMinutes())} (your time)` : "**Status:** Release date TBA"}`,
+        },
+        cmd: uri("Open on AniList", a.url),
+        more: [
+          { icon: "\uE74D", name: "Remove Anime", run: () => { state.anime.list = state.anime.list.filter(x => x !== id); toast(`Removed ${a.title}`); } },
+        ],
+      });
+    }
+    items.push({ section: "My anime", icon: "\uE710", title: "Add Anime...", subtitle: "Search AniList for airing and upcoming anime", cmd: { name: "Add Anime", ...go("animeAdd") } });
+    items.push({ section: "About", icon: "\uE72C", title: "Refresh Schedule", subtitle: "Last checked at 14:09", cmd: { name: "Refresh Now", run: () => toast("Anime schedule refreshed") } });
+    items.push(source);
+    return { kind: "list", name: "Anime", title: "Anime", icon: "\uE8B2", placeholder: "Filter anime and episodes...", showDetails: true, charts, items };
+  },
+
+  animeAdd() {
+    const now = nowDate();
+    const items = [];
+    const toggle = id => () => {
+      const a = ANIME_CATALOG[id];
+      if (state.anime.list.includes(id)) { state.anime.list = state.anime.list.filter(x => x !== id); toast(`Removed ${a.title}`); }
+      else { state.anime.list.push(id); toast(`Added ${a.title}`); }
+    };
+    for (const sec of ["Popular airing", "Upcoming"]) {
+      for (const a of Object.values(ANIME_CATALOG)) {
+        if (a.section !== sec) continue;
+        const isAdded = state.anime.list.includes(a.id);
+        const cd = a.airAt ? formatCountdown(a.airAt, now) : "";
+        const sub = a.nextEp && a.airAt
+          ? `Ep ${a.nextEp}  •  ${formatWhenDate(a.airAt)}${cd ? ` (${cd})` : ""}`
+          : "Upcoming • Date TBA";
+        const tags = isAdded ? [{ text: "Added", tone: "accent" }] : (a.nextEp ? [`Ep ${a.nextEp}`] : ["Upcoming"]);
+        items.push({
+          section: sec,
+          icon: animeIcon(a.id),
+          title: a.title,
+          subtitle: sub,
+          tags,
+          cmd: { name: isAdded ? "Remove Anime" : "Add Anime", run: toggle(a.id) },
+        });
+      }
+    }
+    return { kind: "list", name: "Add Anime", title: "Add Anime", icon: "\uE710", placeholder: "Search anime on AniList...", items };
   },
 
   calendar() {
@@ -1583,9 +1791,9 @@ const PAGES = {
     const more = locationMore(loc);
     const source = {
       icon: "",
-      title: "Looked up with freeipapi.com",
-      subtitle: "DockPulse asks once when your network changes, and at most every 30 minutes",
-      cmd: uri("Open freeipapi.com", "https://freeipapi.com"),
+      title: "Public IP lookup (ipwho.is + fallbacks)",
+      subtitle: "Automatic HTTPS fallback across multiple providers • retries on network change",
+      cmd: uri("Open ipwho.is", "https://ipwho.is"),
     };
     if (!loc) {
       return {
@@ -1725,11 +1933,11 @@ const PAGES = {
       {
         icon: "\uE9E9",
         title: "Compare Providers",
-        subtitle: `${winLabel} remaining for Claude, Antigravity and Codex side by side`,
-        tags: [{ text: "Live", tone: "accent" }],
+        subtitle: `${winLabel} remaining for Claude, Antigravity and Codex side by side (saved)`,
+        tags: [winLabel, { text: "Live", tone: "accent" }],
         details: {
           title: "Compare Providers",
-          body: "![Compare Providers](chart:ai-compare)\n\n_Redraws when new usage arrives_",
+          body: "![Compare Providers](chart:ai-compare)\n\n_Remembers your 5h / Weekly selection across restarts_",
         },
         cmd: { name: "AI Usage Dashboard", ...go("aiDashboard") },
         more: [
@@ -1923,8 +2131,8 @@ const PAGES = {
       title: `AI Usage Dashboard  •  ${winLabel}`,
       icon: "\uE9E9",
       commands: [
-        { icon: "\uE823", name: "Show 5-Hour Window", run: () => { state.aiWindow = "5h"; } },
-        { icon: "\uE8C0", name: "Show Weekly Limit", run: () => { state.aiWindow = "week"; } },
+        { icon: "\uE823", name: "Show 5-Hour Window", run: () => { setAiWindow("5h"); toast("Saved Compare view: 5h"); } },
+        { icon: "\uE8C0", name: "Show Weekly Limit", run: () => { setAiWindow("week"); toast("Saved Compare view: Weekly"); } },
         { icon: "\uE72C", name: "Refresh AI Usage", run: refreshAiUsage },
         { icon: "\uE774", ...uri("Open Cursor Usage", "https://cursor.com/dashboard?tab=usage") },
       ],
@@ -1940,7 +2148,8 @@ const PAGES = {
             ],
             onAction(actionId) {
               if (actionId === "5h" || actionId === "week") {
-                state.aiWindow = actionId;
+                setAiWindow(actionId);
+                toast(`Saved Compare view: ${actionId === "week" ? "Weekly" : "5h"}`);
                 render();
               } else if (actionId === "refresh") {
                 refreshAiUsage();
@@ -2322,10 +2531,17 @@ const PAGES = {
 function dockBands() {
   const w = resolveWireless();
   const wireless = !w.active
-    ? { icon: "", title: "No BT", subtitle: "Wireless" }
+    ? (w.pinnedMissing
+      ? { icon: "", title: "Offline", subtitle: truncate(w.pinnedName || "Pinned", 18) }
+      : { icon: "", title: "No BT", subtitle: "Wireless" })
     : w.pinnedMissing
       ? { icon: batteryGlyph(w.active.pct, w.active.charging), title: `${w.active.pct}%`, subtitle: `Fallback: ${truncate(w.active.name, 13)}` }
       : { icon: batteryGlyph(w.active.pct, w.active.charging), title: `${w.active.pct}%`, subtitle: truncate(w.active.name, 18) };
+  const wirelessMore = [
+    ...(w.pinned ? [{ icon: "\uE77A", name: "Auto: Show Lowest Battery", run: () => { state.wireless = { pinnedId: null, pinnedName: null }; toast("Unpinned • Dock shows lowest battery"); } }] : []),
+    { icon: "", ...refresh("Refresh Batteries") },
+    { icon: "", ...uri("Bluetooth Settings", "ms-settings:bluetooth") },
+  ];
   const net = buildNetwork();
   const pr = buildPrayer();
   const ai = buildAiUsage();
@@ -2341,17 +2557,15 @@ function dockBands() {
     : (p.remainingSec < p.totalSec ? `Paused • ${pomoPhaseSubtitle(p)}` : pomoPhaseSubtitle(p));
 
   return [
-    { label: "Wireless Battery", page: "wireless", ...wireless, more: [
-      { icon: "", ...refresh("Refresh Batteries") },
-      { icon: "", ...uri("Bluetooth Settings", "ms-settings:bluetooth") },
-    ] },
-    { label: "Network Usage", page: "network", icon: "", title: formatBytes(net.totalToday), subtitle: `Mo ${formatBytes(net.totalMonth)}`, more: [
+    { label: "Wireless Battery", page: "wireless", ...wireless, more: wirelessMore },
+    { label: "Network Usage", page: "network", icon: logo("network"), title: formatBytes(net.totalToday), subtitle: `Mo ${formatBytes(net.totalMonth)}`, more: [
       { icon: "", ...refresh("Refresh Network Usage") },
       { icon: "", ...uri("Data Usage Settings", "ms-settings:datausage") },
     ] },
     locationBand(),
     calendarBand(),
     footballBand(),
+    animeBand(),
     { label: "Next Prayer Time", page: "prayer", icon: prayerGlyph(pr.next.name), title: pr.countdownShort, subtitle: `${hhmm(pr.next.t)} • ${pr.region.city}`, more: [
       { icon: "", name: "Change Region & Timezone", ...go("region") },
       { icon: "", name: "Change Calculation Method", ...go("method") },
@@ -2400,8 +2614,34 @@ function footballBand() {
   if (state.football.teams.length === 0) return { label: "Football", page: "football", icon: "\uE734", title: "Football", subtitle: "Add your teams", more };
   const m = dockMatch();
   if (!m) return { label: "Football", page: "football", icon: "\uE734", title: "No matches", subtitle: "Next 3 weeks", more };
-  const subtitle = m.state === "in" ? `LIVE ${m.minute}'  •  ${leagueName(m.league)}` : m.state === "post" ? "Full time" : matchWhen(m);
+  const cd = m.state === "pre" ? formatCountdown(m.kickoff, nowDate()) : "";
+  const subtitle = m.state === "in"
+    ? `LIVE ${m.minute}'  •  ${leagueName(m.league)}`
+    : m.state === "post"
+      ? "Full time"
+      : (cd ? `${matchWhen(m)} • ${cd}` : matchWhen(m));
   return { label: "Football", page: "football", icon: crestIcon(myTeamIn(m)), title: matchTitle(m), subtitle, more };
+}
+
+/* Anime band (DockBands/AnimeDockBandItem.cs): next upcoming episode across the user's anime list */
+function animeBand() {
+  const more = [
+    { icon: "\uE72C", name: "Refresh Schedule", run: () => toast("Anime schedule refreshed") },
+    { icon: "\uE710", name: "Add Anime...", ...go("animeAdd") },
+  ];
+  if (state.anime.list.length === 0) return { label: "Anime", page: "anime", icon: "\uE8B2", title: "Anime", subtitle: "Add your anime", more };
+  const a = dockAnime();
+  if (!a) return { label: "Anime", page: "anime", icon: "\uE8B2", title: "No upcoming ep", subtitle: "All caught up", more };
+  const cd = formatCountdown(a.airAt, nowDate());
+  const when = formatWhenDate(a.airAt);
+  return {
+    label: "Anime",
+    page: "anime",
+    icon: animeIcon(a.id),
+    title: `${truncate(a.short, 14)} • Ep ${a.nextEp}`,
+    subtitle: cd ? `${when} • ${cd}` : when,
+    more,
+  };
 }
 
 /* Calendar band (DockBands/CalendarDockBandItem.cs): today's date; click opens the month calendar */
@@ -3195,6 +3435,91 @@ function drawMatchCard(cv, spec) {
   awayLines.forEach((l, i) => c.fillText(l, midX + 58, cy + (i - (awayLines.length - 1) / 2) * 15));
 }
 
+/* Anime episode card for the details pane: port of AnimeCardRenderer.RenderEpisodePng */
+function drawAnimeCard(cv, spec) {
+  const a = spec.anime;
+  const w = 320, h = 114;
+  const P = PALETTES.dark;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + "px"; cv.style.maxWidth = "none";
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+
+  c.beginPath(); c.roundRect(0.5, 0.5, w - 1, h - 1, 12);
+  c.fillStyle = rgb(P.cardBg); c.fill();
+  c.strokeStyle = rgb(P.cardBorder); c.lineWidth = 1; c.stroke();
+
+  // Left poster tile (stand-in for AniList cover art cached in C#)
+  const px = 14, py = 14, pw = 60, ph = 86;
+  const grad = c.createLinearGradient(px, py, px + pw, py + ph);
+  grad.addColorStop(0, a.bg);
+  grad.addColorStop(1, "#111827");
+  c.beginPath(); c.roundRect(px, py, pw, ph, 7); c.fillStyle = grad; c.fill();
+  c.strokeStyle = "rgba(255,255,255,0.22)"; c.lineWidth = 1; c.stroke();
+  c.fillStyle = a.fg; c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = `800 18px ${FONT}`;
+  c.fillText(a.abbr, px + pw / 2, py + ph / 2 - 4);
+  c.font = `600 8.5px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.75)";
+  c.fillText(a.format, px + pw / 2, py + ph - 12);
+
+  const rx = px + pw + 14;
+  const rw = w - rx - 14;
+
+  // Top label + EP badge
+  c.textAlign = "left"; c.textBaseline = "top";
+  c.font = FONT1; c.fillStyle = rgb(P.text2);
+  c.fillText(a.nextEp ? "NEXT EPISODE" : "STATUS", rx, 15);
+
+  const epBadge = a.nextEp ? `EP ${a.nextEp}` : "TBA";
+  c.font = `700 10px ${FONT}`;
+  const bw = Math.max(38, c.measureText(epBadge).width + 14);
+  c.beginPath(); c.roundRect(w - 14 - bw, 12, bw, 19, 9.5);
+  c.fillStyle = "rgba(56, 189, 248, 0.16)"; c.fill();
+  c.strokeStyle = "rgba(56, 189, 248, 0.45)"; c.lineWidth = 1; c.stroke();
+  c.fillStyle = rgb(P.downHi); c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillText(epBadge, w - 14 - bw / 2, 22);
+
+  // Title (up to 2 lines)
+  c.textAlign = "left"; c.textBaseline = "top";
+  c.font = `700 14px ${FONT}`; c.fillStyle = rgb(P.text1);
+  const lines = wrapLines(c, a.title, rw);
+  lines.forEach((l, i) => c.fillText(l, rx, 31 + i * 17));
+
+  // Airing countdown + local time
+  const infoY = lines.length > 1 ? 70 : 58;
+  c.font = FONT1;
+  if (spec.when) {
+    const cdText = spec.cd ? `IN ${spec.cd.toUpperCase()}` : "STARTING SOON";
+    c.fillStyle = rgb(P.downHi);
+    c.fillText(cdText, rx, infoY);
+    const cdW = c.measureText(cdText).width;
+    c.fillStyle = rgb(P.text2);
+    c.fillText(`  •  ${spec.when.toUpperCase()}`, rx + cdW, infoY);
+  } else {
+    c.fillStyle = rgb(P.text2);
+    c.fillText("RELEASE DATE TBA", rx, infoY);
+  }
+
+  // Bottom episode progress bar (or ongoing indicator)
+  const barY = h - 22, barH = 6;
+  c.beginPath(); c.roundRect(rx, barY, rw, barH, 3);
+  c.fillStyle = rgb(P.trackElapsed); c.fill();
+  if (a.nextEp && a.totalEps) {
+    const pct = Math.max(0.08, Math.min(1, (a.nextEp - 1) / a.totalEps));
+    c.beginPath(); c.roundRect(rx, barY, Math.round(rw * pct), barH, 3);
+    c.fillStyle = rgb(P.up); c.fill();
+  } else if (a.nextEp) {
+    c.beginPath(); c.roundRect(rx, barY, Math.round(rw * 0.62), barH, 3);
+    c.fillStyle = rgb(P.down); c.fill();
+  }
+  c.font = FONT1; c.fillStyle = rgb(P.text2); c.textAlign = "right"; c.textBaseline = "bottom";
+  const progLabel = a.nextEp && a.totalEps ? `${a.nextEp - 1}/${a.totalEps} AIRED` : (a.nextEp ? "ONGOING" : "UPCOMING");
+  c.fillText(progLabel, w - 14, barY - 3);
+  c.textAlign = "left";
+}
+
 /* Calendar card: port of CalendarRenderer.RenderWeekPng. Blue gradient, month carousel, one week with a
    pill on today, and the two other calendars at the bottom. Year, months and dates follow the main
    calendar chosen in Calendar Settings. The year starts at x = 20, the same left edge as the buttons. */
@@ -3765,6 +4090,7 @@ function selectRow(i) {
       const spec = current.charts[cv.dataset.chart];
       if (spec) {
         if (spec.kind === "match") drawMatchCard(cv, spec);
+        else if (spec.kind === "anime") drawAnimeCard(cv, spec);
         else if (spec.kind === "aiBars") drawAiUsageCard(cv, spec);
         else if (spec.kind === "aiCompare") drawAiCompareCard(cv, spec);
         else if (spec.kind === "netLive") {
@@ -3938,7 +4264,7 @@ $("scenario").addEventListener("change", e => {
 
   if (state.scenario === "normal") {
     state.clock = T("14:11"); $("clock").value = "14:11";
-    state.wireless = { pinnedId: "mouse-pro-x2", pinnedName: "PRO X2 SUPERSTRIKE" };
+    state.wireless = { pinnedId: null, pinnedName: null };
     state.today.coffeeDone = true;
     state.pomodoro.running = false;
     state.pomodoro.phase = "focus";
@@ -3947,12 +4273,18 @@ $("scenario").addEventListener("change", e => {
     state.pomodoro.remainingSec = state.pomodoro.totalSec;
   } else {
     state.pomodoro.running = false;
+    if (state.scenario !== "bt_fallback") {
+      state.wireless = { pinnedId: null, pinnedName: null };
+    }
   }
 
   state.calendar.main = state.scenario === "cal_persian" ? "persian" : state.scenario === "cal_qamari" ? "qamari" : "gregorian";
-  state.football.teams = state.scenario === "football_none" ? [] : ["man-united", "al-nassr", "inter-miami"];
+  state.football.teams = state.scenario === "football_none" ? [] : ["man-united", "real-madrid", "al-nassr", "inter-miami"];
+  state.anime.list = state.scenario === "anime_none" ? [] : ["one-piece", "solo-leveling", "dandadan"];
   if (state.scenario.startsWith("football_")) {
     state.stack = ["home", "football"];
+  } else if (state.scenario.startsWith("anime_")) {
+    state.stack = ["home", "anime"];
   } else if (state.scenario === "cal_persian" || state.scenario === "cal_qamari") {
     state.calendarOffset = 0;
     state.stack = ["home", "calendar"];
@@ -3962,7 +4294,6 @@ $("scenario").addEventListener("change", e => {
     state.netRange = "month";
     state.stack = ["home", "network", "networkDashboard"];
   } else if (state.scenario === "ai_compare") {
-    state.aiWindow = "5h";
     state.stack = ["home", "aiUsage", "aiDashboard"];
   } else if (state.scenario === "prayertime") {
     state.clock = T("15:01"); $("clock").value = "15:01";
@@ -4057,6 +4388,7 @@ setInterval(() => {
 }, 2000);
 
 for (const id of Object.keys(AI_LOGOS)) {
+  if (id === "network") continue;
   getAiLogoImage(id, rgb(PALETTES.dark.text1));
   getAiLogoImage(id, rgb(PALETTES.dark.text2));
   getAiLogoImage(id, rgb(PALETTES.light.text1));

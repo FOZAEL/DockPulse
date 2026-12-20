@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DockPulse.Commands;
+using DockPulse.Helpers;
 using DockPulse.Pages;
 using DockPulse.Services;
+using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 
 namespace DockPulse.DockBands;
@@ -28,11 +30,7 @@ internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposabl
         Subtitle = "Wireless";
         Icon = new IconInfo("\uE702");
 
-        MoreCommands =
-        [
-            new CommandContextItem(new ActionCommand("Refresh Batteries", () => _ = RefreshAsync(forceUncached: true), new IconInfo("\uE72C"))),
-            new CommandContextItem(new OpenUriCommand("Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))),
-        ];
+        MoreCommands = BuildMoreCommands(hasPin: false);
 
         _service.PinChanged += OnPinChanged;
 
@@ -82,10 +80,22 @@ internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposabl
     private void ApplyDevices(IReadOnlyList<WirelessDeviceBattery> devices)
     {
         var selection = _service.ResolveSelection(devices);
+        bool hasPin = !string.IsNullOrWhiteSpace(selection.PinnedId);
+        MoreCommands = BuildMoreCommands(hasPin);
+
         if (selection.Active is null)
         {
-            Title = "No BT";
-            Subtitle = "Wireless";
+            if (selection.PinnedMissing)
+            {
+                Title = "Offline";
+                Subtitle = Truncate(selection.PinnedName ?? "Pinned", 18);
+            }
+            else
+            {
+                Title = "No BT";
+                Subtitle = "Wireless";
+            }
+
             Icon = new IconInfo("\uE702");
             return;
         }
@@ -96,6 +106,26 @@ internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposabl
             ? $"Fallback: {Truncate(primary.Name, 13)}"
             : Truncate(primary.Name, 18);
         Icon = new IconInfo(WirelessBatteryService.GetBatteryGlyph(primary.BatteryPercent, primary.IsWiredOrCharging));
+    }
+
+    private IContextItem[] BuildMoreCommands(bool hasPin)
+    {
+        var items = new List<IContextItem>(3);
+        if (hasPin)
+        {
+            items.Add(new CommandContextItem(new ActionCommand(
+                "Auto: Show Lowest Battery",
+                () =>
+                {
+                    _service.UnpinDevice();
+                    DockPulseHelpers.ShowInlineToast("Unpinned • Dock shows lowest battery");
+                },
+                new IconInfo("\uE77A"))));
+        }
+
+        items.Add(new CommandContextItem(new ActionCommand("Refresh Batteries", () => _ = RefreshAsync(forceUncached: true), new IconInfo("\uE72C"))));
+        items.Add(new CommandContextItem(new OpenUriCommand("Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713"))));
+        return [.. items];
     }
 
     private static string Truncate(string value, int maxLen) =>

@@ -14,6 +14,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
     private readonly LocationService _locationService;
     private readonly CalendarService _calendarService;
     private readonly FootballService _footballService;
+    private readonly AnimeService _animeService;
     private readonly PrayerTimesService _prayerService;
     private readonly AiUsageService _aiUsageService;
     private readonly AiDockSettings _aiDockSettings;
@@ -28,6 +29,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
     private readonly CalendarPage _calendarPage;
     private readonly FootballAddTeamPage _footballAddPage;
     private readonly FootballPage _footballPage;
+    private readonly AnimeAddPage _animeAddPage;
+    private readonly AnimePage _animePage;
     private readonly PrayerRegionPickerPage _prayerRegionPage;
     private readonly PrayerMethodPickerPage _prayerMethodPage;
     private readonly PrayerTimesPage _prayerPage;
@@ -46,6 +49,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
     private readonly LocationDockBandItem _locationDockItem;
     private readonly CalendarDockBandItem _calendarDockItem;
     private readonly FootballDockBandItem _footballDockItem;
+    private readonly AnimeDockBandItem _animeDockItem;
     private readonly PrayerTimesDockBandItem _prayerDockItem;
     private readonly AiUsageDockBandItem _aiUsageDockItem;
     private readonly TodayDockBandItem _todayDockItem;
@@ -71,6 +75,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _locationService = new LocationService();
         _calendarService = new CalendarService();
         _footballService = new FootballService();
+        _animeService = new AnimeService();
         _prayerService = new PrayerTimesService();
         _aiUsageService = new AiUsageService();
         _aiDockSettings = new AiDockSettings();
@@ -85,6 +90,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _calendarPage = new CalendarPage(_calendarService, _calendarSettingsPage);
         _footballAddPage = new FootballAddTeamPage(_footballService);
         _footballPage = new FootballPage(_footballService, _footballAddPage);
+        _animeAddPage = new AnimeAddPage(_animeService);
+        _animePage = new AnimePage(_animeService, _animeAddPage);
 
         _prayerRegionPage = new PrayerRegionPickerPage(_prayerService);
         _prayerMethodPage = new PrayerMethodPickerPage(_prayerService);
@@ -107,6 +114,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _locationDockItem = new LocationDockBandItem(_locationService, _locationPage);
         _calendarDockItem = new CalendarDockBandItem(_calendarService, _calendarPage, _calendarSettingsPage);
         _footballDockItem = new FootballDockBandItem(_footballService, _footballPage, _footballAddPage);
+        _animeDockItem = new AnimeDockBandItem(_animeService, _animePage, _animeAddPage);
         _prayerDockItem = new PrayerTimesDockBandItem(_prayerService, _prayerPage, _prayerRegionPage, _prayerMethodPage);
         _aiUsageDockItem = new AiUsageDockBandItem(_aiUsageService, _aiDockSettings, _aiUsagePage, _aiDockPickerPage);
         _todayDockItem = new TodayDockBandItem(_todayService, _todayPage, _todayAddPage, _todaySettingsPage);
@@ -130,14 +138,14 @@ public partial class DockPulseCommandsProvider : CommandProvider
             new CommandItem(_wirelessPage)
             {
                 Title = "Wireless Device Batteries",
-                Subtitle = "View battery levels of Bluetooth, BLE, AirPods, Logitech LIGHTSPEED/Bolt/Unifying, and Xbox devices",
+                Subtitle = "Shows lowest wireless battery by default; pin any Bluetooth, AirPods, Logitech, or Xbox device",
                 Icon = new IconInfo("\uE702"),
             },
             new CommandItem(_networkPage)
             {
                 Title = "Network Usage (Today & This Month)",
                 Subtitle = "View network data consumption and usage graphs for today (since midnight) and this month",
-                Icon = new IconInfo("\uE774"),
+                Icon = NetworkUsagePage.CreateNetworkLogoIcon(),
             },
             new CommandItem(_locationPage)
             {
@@ -148,8 +156,14 @@ public partial class DockPulseCommandsProvider : CommandProvider
             new CommandItem(_footballPage)
             {
                 Title = "Football",
-                Subtitle = "Live scores and next matches for your teams: European leagues, MLS and Saudi Pro League",
+                Subtitle = "Live scores and next matches for your teams: Champions League, European leagues, MLS and Saudi Pro League",
                 Icon = new IconInfo("\uE734"),
+            },
+            new CommandItem(_animePage)
+            {
+                Title = "Anime",
+                Subtitle = "Upcoming episode countdowns and local air dates for your anime list",
+                Icon = new IconInfo("\uE8B2"),
             },
             new CommandItem(_calendarPage)
             {
@@ -212,6 +226,10 @@ public partial class DockPulseCommandsProvider : CommandProvider
                 "com.dockpulse.band.football",
                 "Football"),
             new WrappedDockItem(
+                [_animeDockItem],
+                "com.dockpulse.band.anime",
+                "Anime"),
+            new WrappedDockItem(
                 [_prayerDockItem],
                 "com.dockpulse.band.prayer",
                 "Next Prayer Time"),
@@ -262,7 +280,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
             {
                 Title = "Network Dashboard",
                 Subtitle = "Today's hourly usage and this month's daily usage",
-                Icon = new IconInfo("\uE774"),
+                Icon = NetworkUsagePage.CreateNetworkLogoIcon(),
             };
         }
 
@@ -291,7 +309,17 @@ public partial class DockPulseCommandsProvider : CommandProvider
             return new CommandItem(_footballAddPage)
             {
                 Title = "Add Football Team",
-                Subtitle = "European leagues, MLS and Saudi Pro League",
+                Subtitle = "Champions League, European leagues, MLS and Saudi Pro League",
+                Icon = new IconInfo("\uE710"),
+            };
+        }
+
+        if (_animeAddPage.Id == id)
+        {
+            return new CommandItem(_animeAddPage)
+            {
+                Title = "Add Anime",
+                Subtitle = "Search AniList for airing and upcoming anime",
                 Icon = new IconInfo("\uE710"),
             };
         }
@@ -401,6 +429,10 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _footballPage.Dispose();
         _footballAddPage.Dispose();
         _footballService.Dispose();
+        _animeDockItem.Dispose();
+        _animePage.Dispose();
+        _animeAddPage.Dispose();
+        _animeService.Dispose();
         _calendarPage.Dispose();
         _calendarSettingsPage.Dispose();
         _calendarService.Dispose();

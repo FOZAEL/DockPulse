@@ -114,7 +114,12 @@ public sealed class WorkingFolderService
 
         try
         {
-            var psi = new ProcessStartInfo(code) { UseShellExecute = false };
+            var psi = new ProcessStartInfo(code)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
             psi.ArgumentList.Add(path);
             Process.Start(psi);
             return true;

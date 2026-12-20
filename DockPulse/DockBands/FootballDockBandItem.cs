@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using DockPulse.Commands;
 using DockPulse.Pages;
 using DockPulse.Services;
@@ -12,6 +13,8 @@ namespace DockPulse.DockBands;
 internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttributesProvider, IDisposable
 {
     private readonly FootballService _service;
+    private readonly Timer _displayTimer;
+    private int _displayTimerStarted;
 
     // Let the Dock show whole match titles ("Al Hazem 1–2 Al Nassr") instead of cutting them off.
     // Read by Command Palette 0.102+ (Microsoft.CommandPalette.Dock.MaxLabelWidth); older versions ignore it.
@@ -39,6 +42,7 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
         : base(page)
     {
         _service = service;
+        _displayTimer = new Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
         MoreCommands =
         [
             new CommandContextItem(new ActionCommand("Refresh Scores", () => _ = _service.RefreshAsync(), new IconInfo("\uE72C"))),
@@ -58,6 +62,10 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
             if (_service is not null)
             {
                 _service.EnsureStarted();
+                if (Interlocked.Exchange(ref _displayTimerStarted, 1) == 0)
+                {
+                    _displayTimer.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+                }
             }
 
             return base.Title;
@@ -91,9 +99,20 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
         {
             FootballMatchState.Live => $"LIVE {FootballCardRenderer.ShortStatus(match.StatusDetail)}  •  {FootballService.LeagueName(match.League)}",
             FootballMatchState.Final => "Full time",
-            _ => FootballPage.When(match),
+            _ => FormatScheduledSubtitle(match),
         };
     }
 
-    public void Dispose() => _service.Changed -= Refresh;
+    private static string FormatScheduledSubtitle(FootballMatch match)
+    {
+        string when = FootballPage.When(match);
+        string countdown = FootballPage.FormatCountdown(match.Kickoff, DateTime.Now);
+        return string.IsNullOrEmpty(countdown) ? when : $"{when} • {countdown}";
+    }
+
+    public void Dispose()
+    {
+        _service.Changed -= Refresh;
+        _displayTimer.Dispose();
+    }
 }

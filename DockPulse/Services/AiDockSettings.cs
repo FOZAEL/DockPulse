@@ -15,8 +15,8 @@ public sealed record AiDockDisplay(
     string Subtitle);
 
 /// <summary>
-/// Persists the AI Usage Dock display choice (<c>dockMode</c> in the <c>aiUsage</c> section of <c>settings.json</c>)
-/// and holds the in-memory Compare Providers window selection (5h vs Weekly).
+/// Persists the AI Usage Dock display choice (<c>dockMode</c>) and Compare Providers window selection
+/// (<c>compareWindow</c>: <c>"5h"</c> or <c>"weekly"</c>) in the <c>aiUsage</c> section of <c>settings.json</c>.
 /// </summary>
 public sealed class AiDockSettings
 {
@@ -32,7 +32,7 @@ public sealed class AiDockSettings
 
     public AiDockSettings()
     {
-        _dockMode = LoadMode();
+        (_dockMode, _showWeeklyCompare) = LoadSettings();
     }
 
     public event Action? Changed;
@@ -69,7 +69,7 @@ public sealed class AiDockSettings
         {
             changed = !string.Equals(_dockMode, normalized, StringComparison.Ordinal);
             _dockMode = normalized;
-            SettingsStore.SetSection(SectionName, BuildSection(normalized));
+            SettingsStore.SetSection(SectionName, BuildSection(_dockMode, _showWeeklyCompare));
         }
 
         if (changed)
@@ -85,6 +85,7 @@ public sealed class AiDockSettings
         {
             changed = _showWeeklyCompare != weekly;
             _showWeeklyCompare = weekly;
+            SettingsStore.SetSection(SectionName, BuildSection(_dockMode, _showWeeklyCompare));
         }
 
         if (changed)
@@ -179,24 +180,29 @@ public sealed class AiDockSettings
             _ => AutoMode,
         };
 
-    private static JsonObject BuildSection(string mode) => new()
+    private static JsonObject BuildSection(string mode, bool showWeeklyCompare) => new()
     {
         ["dockMode"] = mode,
+        ["compareWindow"] = showWeeklyCompare ? "weekly" : "5h",
     };
 
-    private static string LoadMode()
+    private static (string DockMode, bool ShowWeeklyCompare) LoadSettings()
     {
         JsonObject? section = SettingsStore.GetSection(SectionName);
         if (section is not null)
         {
-            return SettingsStore.TryGetString(section, "dockMode", out string value)
+            string mode = SettingsStore.TryGetString(section, "dockMode", out string value)
                 ? NormalizeMode(value)
                 : AutoMode;
+            bool weekly = SettingsStore.TryGetString(section, "compareWindow", out string window) &&
+                          (string.Equals(window.Trim(), "weekly", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(window.Trim(), "week", StringComparison.OrdinalIgnoreCase));
+            return (mode, weekly);
         }
 
         if (!SettingsStore.CanMigrateSection(SectionName))
         {
-            return AutoMode;
+            return (AutoMode, false);
         }
 
         try
@@ -204,7 +210,7 @@ public sealed class AiDockSettings
             string legacyPath = DockPulseHelpers.GetSettingsFilePath("aiusage.cfg");
             if (!File.Exists(legacyPath))
             {
-                return AutoMode;
+                return (AutoMode, false);
             }
 
             string migrated = AutoMode;
@@ -217,15 +223,15 @@ public sealed class AiDockSettings
                 }
             }
 
-            SettingsStore.SetSection(SectionName, BuildSection(migrated));
-            return migrated;
+            SettingsStore.SetSection(SectionName, BuildSection(migrated, false));
+            return (migrated, false);
         }
         catch
         {
             // Fall back to default auto mode
         }
 
-        return AutoMode;
+        return (AutoMode, false);
     }
 
     private static void RaiseEvent(Action? handler)

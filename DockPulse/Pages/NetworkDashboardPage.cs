@@ -41,7 +41,7 @@ internal sealed partial class NetworkDashboardPage : ContentPage, IDisposable
         Id = "com.dockpulse.page.network.dashboard";
         Name = "Network Dashboard";
         Title = FormatTitle(DashboardRange.Today);
-        Icon = new IconInfo("\uE774");
+        Icon = NetworkUsagePage.CreateNetworkLogoIcon();
 
         Commands =
         [

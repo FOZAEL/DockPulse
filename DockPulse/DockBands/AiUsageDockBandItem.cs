@@ -16,6 +16,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
     private readonly Timer _timer;
     private readonly object _snapshotLock = new();
     private AiUsageSnapshot? _lastSnapshot;
+    private int _started;
     private int _isRefreshing;
 
     public AiUsageDockBandItem(
@@ -51,7 +52,33 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
         _service.Updated += Refresh;
         _dockSettings.Changed += OnDockSettingChanged;
 
-        _timer = new Timer(_ => Refresh(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    // Command Palette reads Title when it shows the band, so CLI polling waits until the band is actually shown
+    public override string Title
+    {
+        get
+        {
+            if (_service is not null)
+            {
+                EnsureStarted();
+            }
+
+            return base.Title;
+        }
+
+        set => base.Title = value;
+    }
+
+    public void EnsureStarted()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 1)
+        {
+            return;
+        }
+
+        _timer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(60));
     }
 
     public void Refresh() => Refresh(forceRefresh: false);

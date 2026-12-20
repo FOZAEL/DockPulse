@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using DockPulse.Helpers;
 
 namespace DockPulse.Services;
 
@@ -108,12 +109,12 @@ public sealed partial class AiUsageService
         }
     }
 
-    public AiUsageSnapshot GetUsageSnapshot(bool forceRefresh = false)
+    public AiUsageSnapshot GetUsageSnapshot(bool forceRefresh = false, bool allowCliFetch = true)
     {
         var nowUtc = DateTimeOffset.UtcNow;
 
-        var claude = GetClaudeUsage(nowUtc, forceRefresh);
-        var antigravity = GetAntigravityUsage(nowUtc, forceRefresh);
+        var claude = GetClaudeUsage(nowUtc, forceRefresh, allowCliFetch);
+        var antigravity = GetAntigravityUsage(nowUtc, forceRefresh, allowCliFetch);
         var codex = ReadCodexUsage(nowUtc);
 
         AiProviderUsage[] providers = [claude, antigravity, codex];
@@ -259,7 +260,7 @@ public sealed partial class AiUsageService
         private int _fetching;
 
         /// <summary>Returns the last good reading and the last failure status, starting a new read when due.</summary>
-        public (AiProviderUsage? Good, AiProviderUsage? Status) Get(DateTimeOffset nowUtc, bool forceRefresh)
+        public (AiProviderUsage? Good, AiProviderUsage? Status) Get(DateTimeOffset nowUtc, bool forceRefresh, bool allowFetch = true)
         {
             AiProviderUsage? good;
             AiProviderUsage? status;
@@ -268,7 +269,7 @@ public sealed partial class AiUsageService
             {
                 good = _lastGood;
                 status = _lastStatus;
-                due = forceRefresh || nowUtc - _lastAttemptUtc >= CliRefreshInterval;
+                due = allowFetch && (forceRefresh || nowUtc - _lastAttemptUtc >= CliRefreshInterval);
             }
 
             if (due)
@@ -328,48 +329,9 @@ public sealed partial class AiUsageService
 
     private static CliRun RunCli(string exe, IEnumerable<string> args)
     {
-        var psi = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        };
-        foreach (string arg in args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
-
-        using var proc = Process.Start(psi);
-        if (proc is null)
-        {
-            return new CliRun(false, false, -1, string.Empty);
-        }
-
-        // Read both streams while waiting so a full pipe can never block the CLI
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-        var stderrTask = proc.StandardError.ReadToEndAsync();
-
-        if (!proc.WaitForExit((int)CliTimeout.TotalMilliseconds))
-        {
-            try
-            {
-                proc.Kill(entireProcessTree: true);
-            }
-            catch
-            {
-                // Already gone
-            }
-
-            return new CliRun(true, true, -1, string.Empty);
-        }
-
-        string stdout = stdoutTask.GetAwaiter().GetResult();
-        _ = stderrTask.GetAwaiter().GetResult();
-        return new CliRun(true, false, proc.ExitCode, stdout);
+        string workDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var res = HiddenProcessRunner.Run(exe, args, workDir, CliTimeout);
+        return new CliRun(res.Started, res.TimedOut, res.ExitCode, res.Stdout);
     }
 
     private static string? FindOnPath(string exeName, long minBytes = 0)
@@ -424,10 +386,10 @@ public sealed partial class AiUsageService
     // Claude usage covers the whole subscription (Claude app, web and Claude Code), so reading it from the
     // CLI keeps it current even when you only use the desktop app. The status-line cache can be fresher
     // right after a terminal session, so the newer of the two wins.
-    private AiProviderUsage GetClaudeUsage(DateTimeOffset nowUtc, bool forceRefresh)
+    private AiProviderUsage GetClaudeUsage(DateTimeOffset nowUtc, bool forceRefresh, bool allowCliFetch)
     {
         var fromStatusLine = ReadClaudeUsage(nowUtc);
-        var (good, status) = _claudeReader.Get(nowUtc, forceRefresh);
+        var (good, status) = _claudeReader.Get(nowUtc, forceRefresh, allowCliFetch);
 
         if (good is not null)
         {
@@ -677,9 +639,9 @@ public sealed partial class AiUsageService
 
     // Returns the last Antigravity reading at once and, when it is due, starts a background
     // `agy -p /usage` run; Updated fires when that run finishes so the band can redraw.
-    private AiProviderUsage GetAntigravityUsage(DateTimeOffset nowUtc, bool forceRefresh)
+    private AiProviderUsage GetAntigravityUsage(DateTimeOffset nowUtc, bool forceRefresh, bool allowCliFetch)
     {
-        var (good, status) = _agyReader.Get(nowUtc, forceRefresh);
+        var (good, status) = _agyReader.Get(nowUtc, forceRefresh, allowCliFetch);
         if (good is not null)
         {
             return RollCached(good, nowUtc);
@@ -1407,7 +1369,7 @@ public sealed partial class AiUsageService
         {
           "statusLine": {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"{{scriptPath}}\""
+            "command": "powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"{{scriptPath}}\""
           }
         }
         """;
