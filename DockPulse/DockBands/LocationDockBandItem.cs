@@ -9,6 +9,7 @@ namespace DockPulse.DockBands;
 internal sealed partial class LocationDockBandItem : ListItem, IDisposable
 {
     private readonly LocationService _service;
+    private readonly bool _initialized;
 
     public LocationDockBandItem(LocationService service, LocationPage page)
         : base(page)
@@ -21,6 +22,7 @@ internal sealed partial class LocationDockBandItem : ListItem, IDisposable
 
         _service.Changed += Refresh;
         Refresh();
+        _initialized = true;
     }
 
     // Command Palette reads the title when it shows the band, so the first lookup waits until then
@@ -28,8 +30,7 @@ internal sealed partial class LocationDockBandItem : ListItem, IDisposable
     {
         get
         {
-            // The base constructor can read Title before _service is set
-            if (_service is not null)
+            if (_initialized)
             {
                 _service.EnsureStarted();
             }

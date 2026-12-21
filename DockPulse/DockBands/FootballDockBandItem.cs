@@ -14,6 +14,7 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
 {
     private readonly FootballService _service;
     private readonly Timer _displayTimer;
+    private readonly bool _initialized;
     private int _displayTimerStarted;
 
     // Let the Dock show whole match titles ("Al Hazem 1–2 Al Nassr") instead of cutting them off.
@@ -51,6 +52,7 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
 
         _service.Changed += Refresh;
         Refresh();
+        _initialized = true;
     }
 
     // Command Palette reads the title when it shows the band, so ESPN isn't contacted until then
@@ -58,8 +60,7 @@ internal sealed partial class FootballDockBandItem : ListItem, IExtendedAttribut
     {
         get
         {
-            // The base constructor can read Title before _service is set
-            if (_service is not null)
+            if (_initialized)
             {
                 _service.EnsureStarted();
                 if (Interlocked.Exchange(ref _displayTimerStarted, 1) == 0)

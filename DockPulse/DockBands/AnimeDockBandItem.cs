@@ -15,6 +15,7 @@ internal sealed partial class AnimeDockBandItem : ListItem, IExtendedAttributesP
 {
     private readonly AnimeService _service;
     private readonly Timer _displayTimer;
+    private readonly bool _initialized;
     private int _displayTimerStarted;
 
     private readonly Dictionary<string, object> _attributes = new()
@@ -49,6 +50,7 @@ internal sealed partial class AnimeDockBandItem : ListItem, IExtendedAttributesP
 
         _service.Changed += Refresh;
         Refresh();
+        _initialized = true;
     }
 
     // Command Palette reads Title when it shows the band, so AniList isn't contacted until then
@@ -56,7 +58,7 @@ internal sealed partial class AnimeDockBandItem : ListItem, IExtendedAttributesP
     {
         get
         {
-            if (_service is not null)
+            if (_initialized)
             {
                 _service.EnsureStarted();
                 if (Interlocked.Exchange(ref _displayTimerStarted, 1) == 0)

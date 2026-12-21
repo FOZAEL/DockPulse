@@ -15,6 +15,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
     private readonly AiDockPickerPage _pickerPage;
     private readonly Timer _timer;
     private readonly object _snapshotLock = new();
+    private readonly bool _initialized;
     private AiUsageSnapshot? _lastSnapshot;
     private int _started;
     private int _isRefreshing;
@@ -30,6 +31,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
         _dockSettings = dockSettings;
         _page = page;
         _pickerPage = pickerPage;
+        _timer = new Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
 
         Title = "AI Usage";
         Subtitle = "No data";
@@ -51,8 +53,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
         // Antigravity/Claude CLIs run in the background; redraw as soon as a read finishes or Dock setting changes
         _service.Updated += Refresh;
         _dockSettings.Changed += OnDockSettingChanged;
-
-        _timer = new Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
+        _initialized = true;
     }
 
     // Command Palette reads Title when it shows the band, so CLI polling waits until the band is actually shown
@@ -60,7 +61,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
     {
         get
         {
-            if (_service is not null)
+            if (_initialized)
             {
                 EnsureStarted();
             }
