@@ -119,7 +119,6 @@ internal sealed partial class AnimePage : ListPage, IDisposable
                 Subtitle = sub,
                 Icon = CoverIcon(_service, anime),
                 Tags = [tag],
-                Details = BuildDetails(anime, now),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand(
@@ -198,7 +197,7 @@ internal sealed partial class AnimePage : ListPage, IDisposable
 
     private Details BuildDetails(AnimeEntry anime, DateTime now)
     {
-        string cardUri = CardUri(anime, now);
+        string cardUri = CardUri(anime);
         string meta;
         if (anime.NextEpisode is { } ep && anime.NextAirLocal is { } air)
         {
@@ -229,13 +228,15 @@ internal sealed partial class AnimePage : ListPage, IDisposable
         };
     }
 
-    private string CardUri(AnimeEntry anime, DateTime now)
+    private string CardUri(AnimeEntry anime)
     {
         var cover = _service.GetCoverBitmap(anime.Id, anime.CoverUrl);
-        string cd = anime.NextAirLocal is { } air ? FootballPage.FormatCountdown(air, now) : string.Empty;
-        string key = $"{anime.Id}|{anime.NextEpisode}|{anime.TotalEpisodes}|{anime.Status}|{cd}|{cover is not null}";
+        string airKey = anime.NextAirLocal is { } air
+            ? $"{air:yyyyMMddHHmm}"
+            : string.Empty;
+        string key = $"{anime.Id}|{anime.NextEpisode}|{anime.TotalEpisodes}|{anime.Status}|{airKey}|{DateTime.Today:yyyyMMdd}|{cover is not null}";
         return _cardCache.GetOrAdd(key, _ =>
-            $"data:image/png;base64,{Convert.ToBase64String(AnimeCardRenderer.RenderEpisodePng(anime, cover, now))}");
+            $"data:image/png;base64,{Convert.ToBase64String(AnimeCardRenderer.RenderEpisodePng(anime, cover))}");
     }
 
     internal static IconInfo CoverIcon(AnimeService service, AnimeEntry anime) =>

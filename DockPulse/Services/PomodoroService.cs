@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using DockPulse.Helpers;
 
@@ -58,8 +59,10 @@ public sealed record PomodoroSnapshot(
 
 public sealed partial class PomodoroService : IDisposable
 {
+    private const string SectionName = "pomodoro";
+
     private readonly object _lock = new();
-    private readonly string _filePath;
+    private readonly string _legacyFilePath;
     private readonly Dictionary<DateOnly, int> _dailyCounts = [];
 
     private int _focusMinutes = 25;
@@ -80,7 +83,7 @@ public sealed partial class PomodoroService : IDisposable
 
     public PomodoroService()
     {
-        _filePath = DockPulseHelpers.GetSettingsFilePath("pomodoro.json");
+        _legacyFilePath = DockPulseHelpers.GetSettingsFilePath("pomodoro.json");
         LoadConfig();
 
         _totalSeconds = GetPhaseDurationSecondsLocked(_phase);
@@ -352,52 +355,68 @@ public sealed partial class PomodoroService : IDisposable
 
     private void LoadConfig()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            ApplyJsonObjectLocked(section);
+            return;
+        }
+
+        if (!SettingsStore.CanMigrateSection(SectionName) || !File.Exists(_legacyFilePath))
+        {
+            return;
+        }
+
         try
         {
-            if (!File.Exists(_filePath))
+            string json = File.ReadAllText(_legacyFilePath);
+            if (JsonNode.Parse(json) is JsonObject legacyObj)
             {
-                return;
+                ApplyJsonObjectLocked(legacyObj);
+                SaveConfigLocked();
             }
+        }
+        catch
+        {
+            // Keep default settings if legacy file is unreadable
+        }
+    }
 
-            string json = File.ReadAllText(_filePath);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return;
-            }
-
-            if (DockPulseHelpers.TryReadInt(root, "focusMinutes", out int fm))
+    private void ApplyJsonObjectLocked(JsonObject root)
+    {
+        try
+        {
+            if (SettingsStore.TryGetInt(root, "focusMinutes", out int fm))
             {
                 _focusMinutes = Math.Clamp(fm, 1, 120);
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "shortBreakMinutes", out int sb))
+            if (SettingsStore.TryGetInt(root, "shortBreakMinutes", out int sb))
             {
                 _shortBreakMinutes = Math.Clamp(sb, 1, 60);
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "longBreakMinutes", out int lb))
+            if (SettingsStore.TryGetInt(root, "longBreakMinutes", out int lb))
             {
                 _longBreakMinutes = Math.Clamp(lb, 1, 60);
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "sessionsPerCycle", out int spc))
+            if (SettingsStore.TryGetInt(root, "sessionsPerCycle", out int spc))
             {
                 _sessionsPerCycle = Math.Clamp(spc, 1, 8);
             }
 
-            if (DockPulseHelpers.TryReadBool(root, "notifyOnPhaseEnd", out bool notify))
+            if (SettingsStore.TryGetBool(root, "notifyOnPhaseEnd", out bool notify))
             {
                 _notifyOnPhaseEnd = notify;
             }
 
-            if (root.TryGetProperty("history", out var histElem) && histElem.ValueKind == JsonValueKind.Object)
+            if (root["history"] is JsonObject histObj)
             {
-                foreach (var prop in histElem.EnumerateObject())
+                foreach (var prop in histObj)
                 {
-                    if (DateOnly.TryParseExact(prop.Name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
-                        DockPulseHelpers.TryReadInt(histElem, prop.Name, out int count) &&
+                    if (DateOnly.TryParseExact(prop.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
+                        SettingsStore.TryGetInt(histObj, prop.Key, out int count) &&
                         count > 0)
                     {
                         _dailyCounts[date] = count;
@@ -407,39 +426,29 @@ public sealed partial class PomodoroService : IDisposable
         }
         catch
         {
-            // Keep default settings if config file is unreadable
+            // Keep default settings if config section is unreadable
         }
     }
 
     private void SaveConfigLocked()
     {
-        try
+        var history = new JsonObject();
+        foreach (var kvp in _dailyCounts.OrderBy(k => k.Key))
         {
-            using var stream = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
-            {
-                writer.WriteStartObject();
-                writer.WriteNumber("focusMinutes", _focusMinutes);
-                writer.WriteNumber("shortBreakMinutes", _shortBreakMinutes);
-                writer.WriteNumber("longBreakMinutes", _longBreakMinutes);
-                writer.WriteNumber("sessionsPerCycle", _sessionsPerCycle);
-                writer.WriteBoolean("notifyOnPhaseEnd", _notifyOnPhaseEnd);
-                writer.WriteStartObject("history");
-                foreach (var kvp in _dailyCounts.OrderBy(k => k.Key))
-                {
-                    writer.WriteNumber(kvp.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), kvp.Value);
-                }
-
-                writer.WriteEndObject();
-                writer.WriteEndObject();
-            }
-
-            File.WriteAllBytes(_filePath, stream.ToArray());
+            history[kvp.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)] = kvp.Value;
         }
-        catch
+
+        var section = new JsonObject
         {
-            // Ignore write errors
-        }
+            ["focusMinutes"] = _focusMinutes,
+            ["shortBreakMinutes"] = _shortBreakMinutes,
+            ["longBreakMinutes"] = _longBreakMinutes,
+            ["sessionsPerCycle"] = _sessionsPerCycle,
+            ["notifyOnPhaseEnd"] = _notifyOnPhaseEnd,
+            ["history"] = history,
+        };
+
+        SettingsStore.SetSection(SectionName, section);
     }
 
     public void Dispose()

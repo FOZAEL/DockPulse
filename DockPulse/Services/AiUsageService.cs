@@ -119,7 +119,10 @@ public sealed partial class AiUsageService
 
         AiProviderUsage[] providers = [claude, antigravity, codex];
 
-        AiTightestLimit? tightest = null;
+        AiTightestLimit? tightestAvailable = null;
+        AiTightestLimit? tightestExhausted = null;
+        DateTimeOffset? soonestExhaustedReset = null;
+
         foreach (var provider in providers)
         {
             if (!provider.HasData)
@@ -127,12 +130,24 @@ public sealed partial class AiUsageService
                 continue;
             }
 
-            ConsiderWindow(provider, provider.FiveHour, nowUtc, ref tightest);
-            ConsiderWindow(provider, provider.Weekly, nowUtc, ref tightest);
+            if (IsExhausted(provider))
+            {
+                ConsiderExhaustedWindow(provider, provider.FiveHour, nowUtc, ref tightestExhausted, ref soonestExhaustedReset);
+                ConsiderExhaustedWindow(provider, provider.Weekly, nowUtc, ref tightestExhausted, ref soonestExhaustedReset);
+                continue;
+            }
+
+            ConsiderWindow(provider, provider.FiveHour, nowUtc, ref tightestAvailable);
+            ConsiderWindow(provider, provider.Weekly, nowUtc, ref tightestAvailable);
         }
 
-        return new AiUsageSnapshot(DateTimeOffset.Now, providers, tightest);
+        // Prefer the lowest remaining (> 0%) provider so hitting 0% on one AI switches the Dock to the next usable AI
+        return new AiUsageSnapshot(DateTimeOffset.Now, providers, tightestAvailable ?? tightestExhausted);
     }
+
+    internal static bool IsExhausted(AiProviderUsage provider) =>
+        (provider.FiveHour is { RemainingPercent: <= 0 }) ||
+        (provider.Weekly is { RemainingPercent: <= 0 });
 
     private static void ConsiderWindow(
         AiProviderUsage provider,
@@ -154,6 +169,35 @@ public sealed partial class AiUsageService
                 window.RemainingPercent,
                 window.FormatResetShort(nowUtc));
         }
+    }
+
+    private static void ConsiderExhaustedWindow(
+        AiProviderUsage provider,
+        AiLimitWindow? window,
+        DateTimeOffset nowUtc,
+        ref AiTightestLimit? best,
+        ref DateTimeOffset? bestResetUtc)
+    {
+        if (window is null || window.RemainingPercent > 0)
+        {
+            return;
+        }
+
+        bool isBetter = best is null ||
+                        (window.ResetsAtUtc is { } candidate &&
+                         (bestResetUtc is null || candidate < bestResetUtc.Value));
+        if (!isBetter)
+        {
+            return;
+        }
+
+        bestResetUtc = window.ResetsAtUtc;
+        best = new AiTightestLimit(
+            provider.Id,
+            provider.Name,
+            window.WindowShort,
+            window.RemainingPercent,
+            window.FormatResetShort(nowUtc));
     }
 
     private static AiProviderUsage ReadClaudeUsage(DateTimeOffset nowUtc)

@@ -40,12 +40,20 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
 
     public override void UpdateSearchText(string oldSearch, string newSearch)
     {
+        string prevTrimmed = (oldSearch ?? string.Empty).Trim();
         string trimmed = (newSearch ?? string.Empty).Trim();
+        if (string.Equals(prevTrimmed, trimmed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         CancellationTokenSource? previous;
         CancellationTokenSource? nextCts = null;
+        bool hadActiveQuery;
 
         lock (_lock)
         {
+            hadActiveQuery = !string.IsNullOrEmpty(_activeQuery);
             previous = _searchCts;
             _activeQuery = trimmed;
             _searchFailed = false;
@@ -64,15 +72,26 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
             }
         }
 
-        previous?.Cancel();
-        previous?.Dispose();
+        try
+        {
+            previous?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed
+        }
 
         if (nextCts is not null)
         {
-            _ = RunDebouncedSearchAsync(trimmed, nextCts.Token);
+            IsLoading = true;
+            _ = RunDebouncedSearchAsync(trimmed, nextCts);
+            RaiseItemsChanged();
         }
-
-        RaiseItemsChanged();
+        else if (hadActiveQuery)
+        {
+            IsLoading = false;
+            RaiseItemsChanged();
+        }
     }
 
     public override IListItem[] GetItems()
@@ -235,8 +254,9 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
         };
     }
 
-    private async Task RunDebouncedSearchAsync(string query, CancellationToken ct)
+    private async Task RunDebouncedSearchAsync(string query, CancellationTokenSource cts)
     {
+        var ct = cts.Token;
         try
         {
             await Task.Delay(350, ct).ConfigureAwait(false);
@@ -258,6 +278,7 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
                 _searchFailed = false;
             }
 
+            IsLoading = false;
             RaiseItemsChanged();
         }
         catch (OperationCanceledException)
@@ -277,7 +298,12 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
                 _searchFailed = true;
             }
 
+            IsLoading = false;
             RaiseItemsChanged();
+        }
+        finally
+        {
+            cts.Dispose();
         }
     }
 
@@ -301,6 +327,7 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
 
         _ = Task.Run(async () =>
         {
+            IsLoading = true;
             try
             {
                 var (airing, upcoming) = await _service.GetCatalogAsync().ConfigureAwait(false);
@@ -318,20 +345,38 @@ internal sealed partial class AnimeAddPage : DynamicListPage, IDisposable
                     _catalogFailed = true;
                 }
             }
+            finally
+            {
+                IsLoading = false;
+            }
 
             RaiseItemsChanged();
         });
     }
 
-    private void OnChanged() => RaiseItemsChanged();
+    private void OnChanged()
+    {
+        // Only notify when this page has been opened (loaded catalog or active query)
+        if (Volatile.Read(ref _catalogLoading) != 0 || !string.IsNullOrEmpty(_activeQuery))
+        {
+            RaiseItemsChanged();
+        }
+    }
 
     public void Dispose()
     {
         _service.Changed -= OnChanged;
         lock (_lock)
         {
-            _searchCts?.Cancel();
-            _searchCts?.Dispose();
+            try
+            {
+                _searchCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed by task
+            }
+
             _searchCts = null;
         }
     }

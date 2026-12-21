@@ -20,13 +20,69 @@ internal enum TagTone
 
 internal static class DockPulseHelpers
 {
-    public static string GetSettingsFilePath(string fileName)
+    private static readonly object SettingsDirLock = new();
+    private static string? _resolvedSettingsDir;
+
+    /// <summary>
+    /// Persistent user-data folder (<c>%USERPROFILE%\.dockpulse</c>) outside the MSIX package container,
+    /// so uninstalling or switching between Store and local-test packages never wipes user data.
+    /// </summary>
+    public static string GetSettingsDirectory()
+    {
+        lock (SettingsDirLock)
+        {
+            if (_resolvedSettingsDir is not null)
+            {
+                return _resolvedSettingsDir;
+            }
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string? preferred = !string.IsNullOrWhiteSpace(userProfile)
+                ? Path.Combine(userProfile, ".dockpulse")
+                : null;
+
+            string dir;
+            if (preferred is not null)
+            {
+                try
+                {
+                    Directory.CreateDirectory(preferred);
+                    dir = preferred;
+                }
+                catch
+                {
+                    dir = GetLegacySettingsDirectory();
+                }
+            }
+            else
+            {
+                dir = GetLegacySettingsDirectory();
+            }
+
+            MigrateFromLegacyDirectory(dir);
+            _resolvedSettingsDir = dir;
+            return dir;
+        }
+    }
+
+    public static string GetSettingsFilePath(string fileName) =>
+        Path.Combine(GetSettingsDirectory(), fileName);
+
+    /// <summary>Disposable cache directory for downloaded crests/covers (safe to delete on uninstall).</summary>
+    public static string GetCacheDirectory(string subFolder)
+    {
+        string dir = Path.Combine(GetLegacySettingsDirectory(), subFolder);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public static string GetLegacySettingsDirectory()
     {
         try
         {
             string dir = Utilities.BaseSettingsPath("DockPulse");
             Directory.CreateDirectory(dir);
-            return Path.Combine(dir, fileName);
+            return dir;
         }
         catch
         {
@@ -34,7 +90,50 @@ internal static class DockPulseHelpers
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DockPulse");
             Directory.CreateDirectory(fallback);
-            return Path.Combine(fallback, fileName);
+            return fallback;
+        }
+    }
+
+    private static void MigrateFromLegacyDirectory(string targetDir)
+    {
+        try
+        {
+            string legacyDir = GetLegacySettingsDirectory();
+            if (string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacyDir)),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir)),
+                    StringComparison.OrdinalIgnoreCase) ||
+                !Directory.Exists(legacyDir))
+            {
+                return;
+            }
+
+            string[] filesToCopy =
+            [
+                "settings.json",
+                "today.json",
+                "pomodoro.json",
+                "aiusage.cfg",
+                "calendar.cfg",
+                "football.cfg",
+                "prayer.cfg",
+                "wireless.cfg",
+                "workfolder.cfg",
+            ];
+
+            foreach (string file in filesToCopy)
+            {
+                string src = Path.Combine(legacyDir, file);
+                string dst = Path.Combine(targetDir, file);
+                if (File.Exists(src) && !File.Exists(dst))
+                {
+                    File.Copy(src, dst, overwrite: false);
+                }
+            }
+        }
+        catch
+        {
+            // Never fail startup because of best-effort legacy migration
         }
     }
 

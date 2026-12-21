@@ -32,8 +32,10 @@ public sealed record AnimeEntry(
 
 /// <summary>
 /// Tracks upcoming episodes for the user's anime list via AniList's free public GraphQL API,
-/// plus cached cover thumbnails on disk.
-/// Nothing is sent until <see cref="EnsureStarted"/> runs (when the Anime band is shown or its pages are opened).
+/// plus cached cover thumbnails on disk (.jpg / .png).
+/// All cover downloads and WIC decodes run strictly asynchronously on background threads so
+/// Command Palette UI calls never block or deadlock.
+/// Nothing is sent until <see cref="EnsureStarted"/> runs.
 /// </summary>
 internal sealed partial class AnimeService : IDisposable
 {
@@ -50,6 +52,7 @@ internal sealed partial class AnimeService : IDisposable
     private const string SectionName = "anime";
     private const string GraphQlEndpoint = "https://graphql.anilist.co";
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan CoverNotifyDebounce = TimeSpan.FromMilliseconds(250);
 
     private const string BatchByIdQuery = """
         query ($ids: [Int], $page: Int) {
@@ -89,7 +92,7 @@ internal sealed partial class AnimeService : IDisposable
 
     private const string SearchQuery = """
         query ($search: String) {
-          Page(page: 1, perPage: 20) {
+          Page(page: 1, perPage: 12) {
             media(search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC], isAdult: false) {
               id
               title { english romaji }
@@ -107,9 +110,11 @@ internal sealed partial class AnimeService : IDisposable
 
     private readonly HttpClient _http;
     private readonly Timer _timer;
+    private readonly Timer _coverNotifyTimer;
     private readonly object _lock = new();
+    private readonly ConcurrentDictionary<int, string> _coverPaths = new();
     private readonly ConcurrentDictionary<int, AiLogos.LogoBitmap?> _coverBitmaps = new();
-    private readonly ConcurrentDictionary<int, byte> _coverDownloads = new();
+    private readonly ConcurrentDictionary<int, byte> _coverTasks = new();
     private List<AnimeEntry> _followed = [];
     private IReadOnlyList<AnimeEntry>? _popularAiring;
     private IReadOnlyList<AnimeEntry>? _popularUpcoming;
@@ -127,6 +132,7 @@ internal sealed partial class AnimeService : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("DockPulse/1.0");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         _timer = new Timer(_ => _ = RefreshAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        _coverNotifyTimer = new Timer(_ => RaiseChanged(), null, Timeout.Infinite, Timeout.Infinite);
         LoadFollowed();
     }
 
@@ -168,6 +174,7 @@ internal sealed partial class AnimeService : IDisposable
         }
 
         SaveFollowed();
+        StartCoverPipeline(entry.Id, entry.CoverUrl);
         RaiseChanged();
         _ = RefreshAsync();
     }
@@ -270,6 +277,7 @@ internal sealed partial class AnimeService : IDisposable
             }
 
             bool metadataChanged = false;
+            List<AnimeEntry> latestFollowed;
             lock (_lock)
             {
                 if (updatedById.Count > 0)
@@ -292,11 +300,17 @@ internal sealed partial class AnimeService : IDisposable
 
                 _checkedAt = DateTime.Now;
                 _lastFailed = failed;
+                latestFollowed = [.. _followed];
             }
 
             if (metadataChanged)
             {
                 SaveFollowed();
+            }
+
+            foreach (var anime in latestFollowed)
+            {
+                StartCoverPipeline(anime.Id, anime.CoverUrl);
             }
         }
         finally
@@ -317,11 +331,11 @@ internal sealed partial class AnimeService : IDisposable
 
         var airingTask = QueryMediaAsync(
             CatalogQuery,
-            new JsonObject { ["status"] = "RELEASING", ["perPage"] = 20 },
+            new JsonObject { ["status"] = "RELEASING", ["perPage"] = 15 },
             ct);
         var upcomingTask = QueryMediaAsync(
             CatalogQuery,
-            new JsonObject { ["status"] = "NOT_YET_RELEASED", ["perPage"] = 10 },
+            new JsonObject { ["status"] = "NOT_YET_RELEASED", ["perPage"] = 6 },
             ct);
 
         await Task.WhenAll(airingTask, upcomingTask).ConfigureAwait(false);
@@ -344,24 +358,31 @@ internal sealed partial class AnimeService : IDisposable
             ct).ConfigureAwait(false);
     }
 
-    /// <summary>Local cached cover thumbnail path, or null while downloading (Changed fires when ready).</summary>
+    /// <summary>
+    /// Fast non-blocking lookup for a cached local cover thumbnail (.jpg or .png).
+    /// Returns null while downloading in the background; Changed fires once ready.
+    /// </summary>
     public string? GetCoverPath(int animeId, string coverUrl)
     {
-        string path = CoverFile(animeId);
-        if (File.Exists(path))
+        if (_coverPaths.TryGetValue(animeId, out var cachedPath))
         {
-            return path;
+            return cachedPath;
         }
 
-        if (!string.IsNullOrWhiteSpace(coverUrl) && _coverDownloads.TryAdd(animeId, 0))
+        if (TryFindExistingCoverFile(animeId) is { } existing)
         {
-            _ = DownloadCoverAsync(animeId, coverUrl, path);
+            _coverPaths[animeId] = existing;
+            StartCoverPipeline(animeId, coverUrl);
+            return existing;
         }
 
+        StartCoverPipeline(animeId, coverUrl);
         return null;
     }
 
-    /// <summary>Decoded RGBA cover art for the details card (null until downloaded/decoded).</summary>
+    /// <summary>
+    /// Pure in-memory lookup for the decoded cover bitmap (never blocks or calls WIC on the caller thread).
+    /// </summary>
     public AiLogos.LogoBitmap? GetCoverBitmap(int animeId, string coverUrl)
     {
         if (_coverBitmaps.TryGetValue(animeId, out var cached))
@@ -369,30 +390,162 @@ internal sealed partial class AnimeService : IDisposable
             return cached;
         }
 
-        string? path = GetCoverPath(animeId, coverUrl);
-        if (path is null)
+        StartCoverPipeline(animeId, coverUrl);
+        return null;
+    }
+
+    private void StartCoverPipeline(int animeId, string coverUrl)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
         {
-            return null;
+            return;
+        }
+
+        if (_coverPaths.ContainsKey(animeId) && _coverBitmaps.ContainsKey(animeId))
+        {
+            return;
+        }
+
+        if (_coverTasks.TryAdd(animeId, 0))
+        {
+            _ = Task.Run(() => EnsureCoverReadyAsync(animeId, coverUrl));
+        }
+    }
+
+    private async Task EnsureCoverReadyAsync(int animeId, string coverUrl)
+    {
+        bool updatedAnything = false;
+        try
+        {
+            string? path = TryFindExistingCoverFile(animeId);
+            byte[]? bytes = null;
+
+            if (path is not null)
+            {
+                _coverPaths[animeId] = path;
+                bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
+            }
+            else if (!string.IsNullOrWhiteSpace(coverUrl))
+            {
+                bytes = await _http.GetByteArrayAsync(coverUrl).ConfigureAwait(false);
+                if (bytes.Length < 32)
+                {
+                    _coverTasks.TryRemove(animeId, out _);
+                    return;
+                }
+
+                string dir = DockPulseHelpers.GetCacheDirectory("anime-covers");
+                if (IsPng(bytes))
+                {
+                    path = Path.Combine(dir, $"{animeId.ToString(CultureInfo.InvariantCulture)}.png");
+                    await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
+                }
+                else if (IsJpeg(bytes))
+                {
+                    path = Path.Combine(dir, $"{animeId.ToString(CultureInfo.InvariantCulture)}.jpg");
+                    await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
+                }
+                else
+                {
+                    // Convert WebP or other formats to PNG so Windows Command Palette & Dock render it cleanly
+                    var decodedOther = await DecodeImageWithWicAsync(bytes).ConfigureAwait(false);
+                    if (decodedOther is { } bmpOther)
+                    {
+                        _coverBitmaps[animeId] = bmpOther;
+                        path = Path.Combine(dir, $"{animeId.ToString(CultureInfo.InvariantCulture)}.png");
+                        byte[] pngBytes = EncodeRgbaToPng(bmpOther.Rgba, bmpOther.Width, bmpOther.Height);
+                        await File.WriteAllBytesAsync(path, pngBytes).ConfigureAwait(false);
+                    }
+                }
+
+                if (path is not null)
+                {
+                    _coverPaths[animeId] = path;
+                    updatedAnything = true;
+                }
+            }
+
+            if (bytes is not null && !_coverBitmaps.ContainsKey(animeId))
+            {
+                AiLogos.LogoBitmap? decoded = null;
+                if (AiLogos.TryDecodePng(bytes, out var pngRgba, out int pw, out int ph))
+                {
+                    decoded = new AiLogos.LogoBitmap(pngRgba, pw, ph);
+                }
+                else
+                {
+                    decoded = await DecodeImageWithWicAsync(bytes).ConfigureAwait(false);
+                }
+
+                if (decoded is not null)
+                {
+                    _coverBitmaps[animeId] = decoded;
+                    updatedAnything = true;
+                }
+            }
+        }
+        catch
+        {
+            // Allow retry later on transient network/decode error
+            _coverTasks.TryRemove(animeId, out _);
+            return;
+        }
+
+        if (updatedAnything)
+        {
+            ScheduleDebouncedChanged();
+        }
+    }
+
+    private void ScheduleDebouncedChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
         }
 
         try
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (AiLogos.TryDecodePng(bytes, out var pngRgba, out int pw, out int ph))
-            {
-                var bmp = new AiLogos.LogoBitmap(pngRgba, pw, ph);
-                _coverBitmaps[animeId] = bmp;
-                return bmp;
-            }
-
-            var decoded = DecodeImageWithWicAsync(bytes).GetAwaiter().GetResult();
-            _coverBitmaps[animeId] = decoded;
-            return decoded;
+            _coverNotifyTimer.Change(CoverNotifyDebounce, Timeout.InfiniteTimeSpan);
         }
-        catch
+        catch (ObjectDisposedException)
         {
-            return null;
+            // Ignore shutdown race
         }
+    }
+
+    private static string? TryFindExistingCoverFile(int animeId)
+    {
+        string dir = DockPulseHelpers.GetCacheDirectory("anime-covers");
+        string idText = animeId.ToString(CultureInfo.InvariantCulture);
+
+        string jpg = Path.Combine(dir, idText + ".jpg");
+        if (File.Exists(jpg))
+        {
+            return jpg;
+        }
+
+        string png = Path.Combine(dir, idText + ".png");
+        if (File.Exists(png))
+        {
+            return png;
+        }
+
+        return null;
+    }
+
+    private static bool IsPng(byte[] bytes) =>
+        bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    private static bool IsJpeg(byte[] bytes) =>
+        bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+
+    private static byte[] EncodeRgbaToPng(byte[] rgba, int width, int height)
+    {
+        var canvas = new GdiCanvas(width, height, scale: 1);
+        canvas.FillCard(0, 0, 0, 0);
+        canvas.DrawImageRoundedCover(rgba, width, height, 0, 0, width, height, 0);
+        return canvas.EncodePng();
     }
 
     private static async Task<AiLogos.LogoBitmap?> DecodeImageWithWicAsync(byte[] bytes)
@@ -416,31 +569,6 @@ internal sealed partial class AnimeService : IDisposable
             ColorManagementMode.DoNotColorManage);
         byte[] rgba = provider.DetachPixelData();
         return new AiLogos.LogoBitmap(rgba, (int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
-    }
-
-    private async Task DownloadCoverAsync(int animeId, string url, string path)
-    {
-        try
-        {
-            byte[] bytes = await _http.GetByteArrayAsync(url).ConfigureAwait(false);
-            if (bytes.Length > 32)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
-                _coverBitmaps.TryRemove(animeId, out _);
-                RaiseChanged();
-            }
-        }
-        catch
-        {
-            _coverDownloads.TryRemove(animeId, out _);
-        }
-    }
-
-    private static string CoverFile(int animeId)
-    {
-        string dir = Path.Combine(Path.GetDirectoryName(DockPulseHelpers.GetSettingsFilePath("settings.json"))!, "anime-covers");
-        return Path.Combine(dir, $"{animeId.ToString(CultureInfo.InvariantCulture)}.img");
     }
 
     private async Task<IReadOnlyList<AnimeEntry>> QueryMediaAsync(string query, JsonObject variables, CancellationToken ct)
@@ -659,6 +787,7 @@ internal sealed partial class AnimeService : IDisposable
         }
 
         _timer.Dispose();
+        _coverNotifyTimer.Dispose();
         _http.Dispose();
     }
 }

@@ -22,7 +22,7 @@ You can turn on any of the bands and leave the rest off. Clicking a band opens i
 | **Football** | Your teams' next match (with kickoff countdown), the live score and minute while they play, and the result at full time, with club crests. Pick teams from the UEFA Champions League, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, MLS and the Saudi Pro League (Ronaldo's Al Nassr and Messi's Inter Miami are one click away). |
 | **Anime** | Upcoming episode countdowns and local air dates for your anime list, with cover art and live AniList search to add or remove shows. |
 | **Calendar** | Today's date and week number. Click it for a week card in Gregorian, Persian (Solar Hijri, with Afghan or Iranian month names) or Qamari dates, with the other two calendars underneath. |
-| **AI Usage Limits** | What's left of your 5-hour and weekly limits for Claude, Codex and Antigravity. The Dock can show one provider or whichever limit is closest to running out, and remembers your 5h / Weekly compare view. |
+| **AI Usage Limits** | What's left of your 5-hour and weekly limits for Claude, Codex and Antigravity. The Dock can show one provider or whichever usable limit is closest to running out (skipping providers at 0% while another still has quota), and remembers your 5h / Weekly compare view. |
 | **Next Prayer Time** | A countdown to the next prayer, worked out offline. It has 61 cities in 34 countries, 10 Sunni and 2 Shia calculation methods, a Hanafi or standard Asr setting, and optional Windows notifications. |
 | **Today** | A checklist that resets at midnight, with a water counter and a coffee reminder. |
 | **Pomodoro** | A focus timer with short and long breaks, a start/pause button right on the Dock, and stats for today and the last 7 days. |

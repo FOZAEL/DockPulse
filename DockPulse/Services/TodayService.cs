@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DockPulse.Helpers;
 
 namespace DockPulse.Services;
@@ -23,8 +24,10 @@ public sealed record TodaySnapshot(
 
 public sealed class TodayService
 {
+    private const string SectionName = "today";
+
     private readonly object _lock = new();
-    private readonly string _filePath;
+    private readonly string _legacyFilePath;
 
     private DateOnly _date;
     private int _nextId = 1;
@@ -39,7 +42,7 @@ public sealed class TodayService
 
     public TodayService()
     {
-        _filePath = DockPulseHelpers.GetSettingsFilePath("today.json");
+        _legacyFilePath = DockPulseHelpers.GetSettingsFilePath("today.json");
         _date = DateOnly.FromDateTime(DateTime.Now);
 
         LoadOrInitialize();
@@ -373,84 +376,104 @@ public sealed class TodayService
 
     private void LoadOrInitialize()
     {
+        JsonObject? section = SettingsStore.GetSection(SectionName);
+        if (section is not null)
+        {
+            if (!TryApplyJsonObjectLocked(section))
+            {
+                SeedDefaultItemsLocked();
+            }
+
+            return;
+        }
+
+        if (SettingsStore.CanMigrateSection(SectionName) && File.Exists(_legacyFilePath))
+        {
+            try
+            {
+                string json = File.ReadAllText(_legacyFilePath);
+                if (JsonNode.Parse(json) is JsonObject legacyObj && TryApplyJsonObjectLocked(legacyObj))
+                {
+                    SaveLocked();
+                    return;
+                }
+            }
+            catch
+            {
+                // Fall through to default seed if legacy file is unreadable
+            }
+        }
+
+        SeedDefaultItemsLocked();
+        if (SettingsStore.CanMigrateSection(SectionName))
+        {
+            SaveLocked();
+        }
+    }
+
+    private bool TryApplyJsonObjectLocked(JsonObject root)
+    {
         try
         {
-            if (!File.Exists(_filePath))
-            {
-                SeedDefaultItemsLocked();
-                SaveLocked();
-                return;
-            }
-
-            string json = File.ReadAllText(_filePath);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                SeedDefaultItemsLocked();
-                SaveLocked();
-                return;
-            }
-
-            if (DockPulseHelpers.TryReadString(root, "date", out var dateStr) &&
+            if (SettingsStore.TryGetString(root, "date", out var dateStr) &&
                 DateOnly.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
             {
                 _date = parsedDate;
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "water", out int water))
+            if (SettingsStore.TryGetInt(root, "water", out int water))
             {
                 _water = Math.Max(0, water);
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "waterGoal", out int waterGoal))
+            if (SettingsStore.TryGetInt(root, "waterGoal", out int waterGoal))
             {
                 _waterGoal = Math.Clamp(waterGoal, 1, 20);
             }
 
-            if (DockPulseHelpers.TryReadInt(root, "coffeeTimeMinutes", out int coffeeMins))
+            if (SettingsStore.TryGetInt(root, "coffeeTimeMinutes", out int coffeeMins))
             {
                 _coffeeTimeMinutes = Math.Clamp(coffeeMins, 0, (24 * 60) - 1);
             }
 
-            if (DockPulseHelpers.TryReadBool(root, "coffeeDone", out bool coffeeDone))
+            if (SettingsStore.TryGetBool(root, "coffeeDone", out bool coffeeDone))
             {
                 _coffeeDone = coffeeDone;
             }
 
-            if (DockPulseHelpers.TryReadString(root, "lastCoffeeNotifiedDate", out var lastNotif))
+            if (SettingsStore.TryGetString(root, "lastCoffeeNotifiedDate", out var lastNotif))
             {
                 _lastCoffeeNotifiedDate = lastNotif;
             }
 
-            if (root.TryGetProperty("items", out var itemsElem) && itemsElem.ValueKind == JsonValueKind.Array)
+            if (root["items"] is JsonArray itemsArr)
             {
                 var loaded = new List<TodayChecklistItem>();
                 int maxId = 0;
 
-                foreach (var elem in itemsElem.EnumerateArray())
+                foreach (JsonNode? node in itemsArr)
                 {
-                    if (elem.ValueKind != JsonValueKind.Object)
+                    if (node is not JsonObject elem)
                     {
                         continue;
                     }
 
-                    if (!DockPulseHelpers.TryReadString(elem, "title", out var title) || string.IsNullOrWhiteSpace(title))
+                    if (!SettingsStore.TryGetString(elem, "title", out var title) || string.IsNullOrWhiteSpace(title))
                     {
                         continue;
                     }
 
-                    int id = DockPulseHelpers.TryReadInt(elem, "id", out int parsedId) && parsedId > 0
+                    int id = SettingsStore.TryGetInt(elem, "id", out int parsedId) && parsedId > 0
                         ? parsedId
                         : maxId + 1;
-                    bool done = DockPulseHelpers.TryReadBool(elem, "done", out bool parsedDone) && parsedDone;
+                    bool done = SettingsStore.TryGetBool(elem, "done", out bool parsedDone) && parsedDone;
 
                     maxId = Math.Max(maxId, id);
                     loaded.Add(new TodayChecklistItem(id, title.Trim(), done));
                 }
 
                 _items = loaded;
-                _nextId = DockPulseHelpers.TryReadInt(root, "nextId", out int savedNextId)
+                _nextId = SettingsStore.TryGetInt(root, "nextId", out int savedNextId)
                     ? Math.Max(savedNextId, maxId + 1)
                     : maxId + 1;
             }
@@ -458,10 +481,12 @@ public sealed class TodayService
             {
                 SeedDefaultItemsLocked();
             }
+
+            return true;
         }
         catch
         {
-            SeedDefaultItemsLocked();
+            return false;
         }
     }
 
@@ -484,38 +509,29 @@ public sealed class TodayService
 
     private void SaveLocked()
     {
-        try
+        var itemsArray = new JsonArray();
+        foreach (var item in _items)
         {
-            using var stream = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+            itemsArray.Add((JsonNode)new JsonObject
             {
-                writer.WriteStartObject();
-                writer.WriteString("date", _date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                writer.WriteNumber("nextId", _nextId);
-                writer.WriteNumber("water", _water);
-                writer.WriteNumber("waterGoal", _waterGoal);
-                writer.WriteNumber("coffeeTimeMinutes", _coffeeTimeMinutes);
-                writer.WriteBoolean("coffeeDone", _coffeeDone);
-                writer.WriteString("lastCoffeeNotifiedDate", _lastCoffeeNotifiedDate);
-                writer.WriteStartArray("items");
-                foreach (var item in _items)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteNumber("id", item.Id);
-                    writer.WriteString("title", item.Title);
-                    writer.WriteBoolean("done", item.Done);
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-            }
-
-            File.WriteAllBytes(_filePath, stream.ToArray());
+                ["id"] = item.Id,
+                ["title"] = item.Title,
+                ["done"] = item.Done,
+            });
         }
-        catch
+
+        var section = new JsonObject
         {
-            // Ignore write errors
-        }
+            ["date"] = _date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["nextId"] = _nextId,
+            ["water"] = _water,
+            ["waterGoal"] = _waterGoal,
+            ["coffeeTimeMinutes"] = _coffeeTimeMinutes,
+            ["coffeeDone"] = _coffeeDone,
+            ["lastCoffeeNotifiedDate"] = _lastCoffeeNotifiedDate,
+            ["items"] = itemsArray,
+        };
+
+        SettingsStore.SetSection(SectionName, section);
     }
 }

@@ -14,7 +14,7 @@ internal static class AnimeCardRenderer
     public const int Width = 320;
     public const int Height = 114;
 
-    public static byte[] RenderEpisodePng(AnimeEntry anime, AiLogos.LogoBitmap? cover, DateTime now)
+    public static byte[] RenderEpisodePng(AnimeEntry anime, AiLogos.LogoBitmap? cover)
     {
         var c = new GdiCanvas(Width, Height, scale: 1);
 
@@ -61,17 +61,16 @@ internal static class AnimeCardRenderer
             c.DrawText(lines[i], rx, 45 + (i * 17), 14, 700, 241, 245, 249, 1f);
         }
 
-        // Countdown + local air time
+        // Local air date/time (live countdown stays in Markdown text below so this card caches cleanly)
         int infoBaseline = lines.Count > 1 ? 81 : 69;
         if (anime.NextAirLocal is { } air)
         {
-            string cd = FootballPage.FormatCountdown(air, now);
-            string cdText = string.IsNullOrEmpty(cd) ? "STARTING SOON" : $"IN {cd.ToUpperInvariant()}";
-            string whenText = $"  •  {FootballPage.FormatWhen(air).ToUpperInvariant()}";
+            string whenText = FootballPage.FormatWhen(air).ToUpperInvariant();
+            string formatText = $"  •  {anime.Format.ToUpperInvariant()}";
 
-            c.DrawText(cdText, rx, infoBaseline, 10, 700, 125, 211, 252, 1f);
-            int cdW = c.MeasureText(cdText, 10, 700);
-            c.DrawText(whenText, rx + cdW, infoBaseline, 10, 600, 156, 168, 188, 1f);
+            c.DrawText(whenText, rx, infoBaseline, 10, 700, 125, 211, 252, 1f);
+            int whenW = c.MeasureText(whenText, 10, 700);
+            c.DrawText(formatText, rx + whenW, infoBaseline, 10, 600, 156, 168, 188, 1f);
         }
         else
         {

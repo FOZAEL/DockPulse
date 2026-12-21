@@ -123,6 +123,23 @@ public sealed class AiDockSettings
                         Subtitle: "No data");
                 }
 
+                // If the pinned provider hit 0% in 5h or Weekly, show the next lowest usable (> 0%) provider on the Dock
+                if (AiUsageService.IsExhausted(chosen) &&
+                    snapshot.Tightest is { RemainingPercent: > 0 } fallback)
+                {
+                    string fallbackSubtitle = string.Equals(fallback.ResetShort, "Reset", StringComparison.Ordinal)
+                        ? $"{fallback.WindowShort} • Reset"
+                        : $"{fallback.WindowShort} • resets {fallback.ResetShort}";
+
+                    return new AiDockDisplay(
+                        Mode: chosen.Id,
+                        ChoiceLabel: chosen.Name,
+                        ProviderId: fallback.ProviderId,
+                        Icon: AiLogos.GetIcon(fallback.ProviderId),
+                        Title: $"{fallback.ProviderName} {fallback.RemainingPercent}%",
+                        Subtitle: fallbackSubtitle);
+                }
+
                 AiLimitWindow window = (chosen.FiveHour, chosen.Weekly) switch
                 {
                     ({ } fh, { } wk) => wk.RemainingPercent < fh.RemainingPercent ? wk : fh,

@@ -374,7 +374,7 @@ internal sealed partial class FootballService : IDisposable
     private static string CrestFile(string teamId)
     {
         string safe = new string(teamId.Where(char.IsLetterOrDigit).ToArray());
-        string dir = Path.Combine(Path.GetDirectoryName(DockPulseHelpers.GetSettingsFilePath("football.cfg"))!, "crests");
+        string dir = DockPulseHelpers.GetCacheDirectory("crests");
         return Path.Combine(dir, safe + ".png");
     }
 
