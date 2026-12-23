@@ -43,9 +43,9 @@ internal sealed partial class PomodoroPage : ContentPage, IDisposable
 
         Commands = BuildCommands(initial);
 
-        byte[] initialPng = PomodoroChartRenderer.RenderTimerCardPng(initial);
-        string initialUri = $"data:image/png;base64,{Convert.ToBase64String(initialPng)}";
-        _cachedContent = BuildContentArray(new MarkdownContent($"![Pomodoro Timer]({initialUri})"), initial);
+        string initialCard = CardImageStore.Shared.Markdown(
+            "Pomodoro Timer", "pomodoro-timer", () => PomodoroChartRenderer.RenderTimerCardPng(initial));
+        _cachedContent = BuildContentArray(new MarkdownContent(initialCard), initial);
 
         _service.StateChanged += RequestRefresh;
         RequestRefresh();

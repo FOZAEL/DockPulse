@@ -17,73 +17,86 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
     private readonly AiDashboardPage _dashboardPage;
     private readonly AiDockPickerPage _pickerPage;
     private readonly object _itemsLock = new();
-    private AiUsageSnapshot _lastSnapshot;
-    private IListItem[] _cachedItems;
+    private readonly bool _inDock;
+    private AiUsageSnapshot? _snapshot;
+    private IListItem[]? _items; // built when the page is shown, so cards aren't drawn while nobody looks
+    private int _revision;
 
     public Action? OnManualRefresh { get; set; }
 
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
     public AiUsagePage(
         AiUsageService service,
         AiDockSettings dockSettings,
         AiDashboardPage dashboardPage,
-        AiDockPickerPage pickerPage)
+        AiDockPickerPage pickerPage,
+        bool inDock)
     {
         _service = service;
         _dockSettings = dockSettings;
         _dashboardPage = dashboardPage;
         _pickerPage = pickerPage;
+        _inDock = inDock;
 
-        Id = "com.dockpulse.page.aiusage";
+        Id = inDock ? "com.dockpulse.page.aiusage.dock" : "com.dockpulse.page.aiusage";
         Name = "AI Usage";
         Title = "AI Usage Limits";
         Icon = new IconInfo("\uE99A");
         PlaceholderText = "Filter AI providers...";
         ShowDetails = true;
 
-        _lastSnapshot = _service.GetUsageSnapshot(allowCliFetch: false);
-        _cachedItems = BuildItems(_lastSnapshot);
-
-        _dockSettings.Changed += RebuildFromLastSnapshot;
-        _dockSettings.CompareWindowChanged += RebuildFromLastSnapshot;
+        _dockSettings.Changed += Rebuild;
+        _dockSettings.CompareWindowChanged += Rebuild;
     }
 
     public void UpdateSnapshot(AiUsageSnapshot snapshot)
     {
-        var built = BuildItems(snapshot);
         lock (_itemsLock)
         {
-            _lastSnapshot = snapshot;
-            _cachedItems = built;
+            _snapshot = snapshot;
         }
 
-        RaiseItemsChanged(built.Length);
+        Rebuild();
     }
 
     public override IListItem[] GetItems()
     {
         // Trigger lazy CLI check when the user actually opens the AI Usage page
-        _ = _service.GetUsageSnapshot(forceRefresh: false, allowCliFetch: true);
-        lock (_itemsLock)
-        {
-            return _cachedItems;
-        }
-    }
-
-    private void RebuildFromLastSnapshot()
-    {
+        var current = _service.GetUsageSnapshot(forceRefresh: false, allowCliFetch: true);
         AiUsageSnapshot snapshot;
+        int revision;
         lock (_itemsLock)
         {
-            snapshot = _lastSnapshot;
+            if (_items is not null)
+            {
+                return _items;
+            }
+
+            snapshot = _snapshot ??= current;
+            revision = _revision;
         }
 
         var built = BuildItems(snapshot);
         lock (_itemsLock)
         {
-            _cachedItems = built;
+            if (revision == _revision)
+            {
+                _items = built;
+            }
         }
 
-        RaiseItemsChanged(built.Length);
+        return built;
+    }
+
+    private void Rebuild()
+    {
+        lock (_itemsLock)
+        {
+            _items = null;
+            _revision++;
+        }
+
+        RaiseItemsChanged();
     }
 
     private IListItem[] BuildItems(AiUsageSnapshot snapshot)
@@ -94,12 +107,16 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
         string dockMode = _dockSettings.DockMode;
         var dock = AiDockSettings.ResolveDockDisplay(snapshot, dockMode, nowUtc);
 
-        string compareChartUri = AiUsageChartRenderer.RenderCompareCardDataUri(
-            snapshot,
-            weekly,
-            nowUtc,
-            width: AiUsageChartRenderer.DefaultWidth,
-            height: AiUsageChartRenderer.DefaultHeight);
+        string compareCard = CardImageStore.Shared.Markdown(
+            "Compare Providers",
+            "ai-compare",
+            () => AiUsageChartRenderer.RenderCompareCardPng(
+                snapshot,
+                weekly,
+                nowUtc,
+                AiUsageChartRenderer.DetailsWidth,
+                AiUsageChartRenderer.CompareDetailsHeight,
+                scale: 2));
 
         string dockDetailBody = string.Equals(dock.Mode, AiDockSettings.AutoMode, StringComparison.OrdinalIgnoreCase)
             ? $"**Mode:** {AiDockSettings.AutoLabel}  \n" +
@@ -119,11 +136,10 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
                 Title = "Compare Providers",
                 Subtitle = $"{winLabel} remaining for Claude, Antigravity and Codex side by side (saved)",
                 Tags = [new Tag(winLabel), DockPulseHelpers.CreateTag("Live", TagTone.Accent)],
-                Details = new Details
-                {
-                    Title = "Compare Providers",
-                    Body = $"![Compare Providers]({compareChartUri})\n\n_Remembers your 5h / Weekly selection across restarts_",
-                },
+                Details = DockPulseHelpers.CreateDetails(
+                    "Compare Providers",
+                    $"{compareCard}\n\n_Remembers your 5h / Weekly selection across restarts_",
+                    _inDock),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand("Refresh AI Usage", TriggerRefresh, new IconInfo("\uE72C"))),
@@ -135,11 +151,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
                 Title = $"Dock Shows: {dock.ChoiceLabel}",
                 Subtitle = "Choose which AI provider appears on the Dock",
                 Tags = [DockPulseHelpers.CreateTag("Dock", TagTone.Accent)],
-                Details = new Details
-                {
-                    Title = "Dock Display",
-                    Body = dockDetailBody,
-                },
+                Details = DockPulseHelpers.CreateDetails("Dock Display", dockDetailBody, _inDock),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand("Refresh AI Usage", TriggerRefresh, new IconInfo("\uE72C"))),
@@ -148,18 +160,21 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
         };
 
         AiProviderUsage? tightestProvider = null;
-        string? tightestChartUri = null;
-        string? firstChartUri = null;
+        string? tightestCard = null;
+        string? firstCard = null;
 
         foreach (var provider in snapshot.Providers)
         {
-            string chartUri = AiUsageChartRenderer.RenderProviderCardDataUri(provider, nowUtc);
-            firstChartUri ??= chartUri;
+            string card = CardImageStore.Shared.Markdown(
+                $"{provider.Name} Usage",
+                $"ai-{provider.Id}",
+                () => AiUsageChartRenderer.RenderProviderCardPng(provider, nowUtc, scale: 2));
+            firstCard ??= card;
             if (snapshot.Tightest is not null &&
                 string.Equals(provider.Id, snapshot.Tightest.ProviderId, StringComparison.OrdinalIgnoreCase))
             {
                 tightestProvider = provider;
-                tightestChartUri = chartUri;
+                tightestCard = card;
             }
 
             bool isPinned = string.Equals(dockMode, provider.Id, StringComparison.OrdinalIgnoreCase);
@@ -189,15 +204,13 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
                     Title = provider.Name,
                     Subtitle = provider.UnavailableSubtitle,
                     Tags = [DockPulseHelpers.CreateTag("No data", TagTone.Warn)],
-                    Details = new Details
-                    {
-                        Title = provider.Name,
-                        Body =
-                            $"![{provider.Name} Usage]({chartUri})\n\n" +
-                            $"**Status:** {provider.UnavailableSubtitle}  \n" +
-                            $"**Source:** {provider.PlanSubtitle}  \n" +
-                            provider.DetailsNote,
-                    },
+                    Details = DockPulseHelpers.CreateDetails(
+                        provider.Name,
+                        $"{card}\n\n" +
+                        $"**Status:** {provider.UnavailableSubtitle}  \n" +
+                        $"**Source:** {provider.PlanSubtitle}  \n" +
+                        provider.DetailsNote,
+                        _inDock),
                     MoreCommands =
                     [
                         showOnDockItem,
@@ -247,7 +260,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
             }
 
             var detailsBody = new StringBuilder();
-            detailsBody.Append(CultureInfo.InvariantCulture, $"![{provider.Name} Usage]({chartUri})\n\n");
+            detailsBody.Append(CultureInfo.InvariantCulture, $"{card}\n\n");
             detailsBody.Append(CultureInfo.InvariantCulture, $"**Source:** {provider.PlanSubtitle}  \n");
             if (provider.FiveHour is not null)
             {
@@ -282,11 +295,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
                 Title = provider.Name,
                 Subtitle = string.Join("  •  ", subtitleParts),
                 Tags = [.. tags],
-                Details = new Details
-                {
-                    Title = provider.Name,
-                    Body = detailsBody.ToString(),
-                },
+                Details = DockPulseHelpers.CreateDetails(provider.Name, detailsBody.ToString(), _inDock),
                 MoreCommands =
                 [
                     showOnDockItem,
@@ -303,14 +312,12 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
             Title = "Cursor",
             Subtitle = "Usage is shown on cursor.com  •  press Enter to open",
             Tags = [DockPulseHelpers.CreateTag("Link", TagTone.Default)],
-            Details = new Details
-            {
-                Title = "Cursor",
-                Body =
-                    "**Source:** cursor.com dashboard\n\n" +
-                    "Cursor doesn't offer a local way to read plan usage, so DockPulse doesn't show numbers for it and never reads your Cursor sign-in.\n\n" +
-                    "Press **Enter** to open your usage page in the browser.",
-            },
+            Details = DockPulseHelpers.CreateDetails(
+                "Cursor",
+                "**Source:** cursor.com dashboard\n\n" +
+                "Cursor doesn't offer a local way to read plan usage, so DockPulse doesn't show numbers for it and never reads your Cursor sign-in.\n\n" +
+                "Press **Enter** to open your usage page in the browser.",
+                _inDock),
             MoreCommands =
             [
                 new CommandContextItem(new OpenUriCommand("Open Cursor Usage", AiDockSettings.CursorUrl, new IconInfo("\uE774"))),
@@ -327,11 +334,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
             Title = "Set up Claude usage",
             Subtitle = "Copy status-line script & ~/.claude/settings.json snippet to clipboard",
             Tags = [DockPulseHelpers.CreateTag("Claude Code", TagTone.Accent)],
-            Details = new Details
-            {
-                Title = "Set up Claude usage",
-                Body = AiUsageService.GetClaudeSetupMarkdown(),
-            },
+            Details = DockPulseHelpers.CreateDetails("Set up Claude usage", AiUsageService.GetClaudeSetupMarkdown(), _inDock),
             MoreCommands =
             [
                 new CommandContextItem(new CopyTextCommand(AiUsageService.GetClaudeStatusLineScript())
@@ -348,18 +351,17 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
         string fallbackTitle = tightestProvider is not null
             ? $"{tightestProvider.Name} (Tightest Limit)"
             : snapshot.Providers[0].Name;
-        string fallbackUri = tightestChartUri ?? firstChartUri ?? string.Empty;
+        string fallbackCard = tightestCard ?? firstCard ?? string.Empty;
 
         items.Add(new ListItem(new ActionCommand("Refresh AI Usage", TriggerRefresh, new IconInfo("\uE72C")))
         {
             Icon = new IconInfo("\uE72C"),
             Title = "Refresh AI Usage",
             Subtitle = $"Last checked at {snapshot.CheckedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}",
-            Details = new Details
-            {
-                Title = fallbackTitle,
-                Body = $"![AI Usage]({fallbackUri})\n\nReads local usage snapshots for Claude (`~/.claude/dockpulse-usage.json`) and Codex (`~/.codex/sessions`). Strictly offline.",
-            },
+            Details = DockPulseHelpers.CreateDetails(
+                fallbackTitle,
+                $"{fallbackCard}\n\nReads local usage snapshots for Claude (`~/.claude/dockpulse-usage.json`) and Codex (`~/.codex/sessions`). Strictly offline.",
+                _inDock),
         });
 
         return [.. items];
@@ -391,7 +393,7 @@ internal sealed partial class AiUsagePage : ListPage, IDisposable
 
     public void Dispose()
     {
-        _dockSettings.Changed -= RebuildFromLastSnapshot;
-        _dockSettings.CompareWindowChanged -= RebuildFromLastSnapshot;
+        _dockSettings.Changed -= Rebuild;
+        _dockSettings.CompareWindowChanged -= Rebuild;
     }
 }

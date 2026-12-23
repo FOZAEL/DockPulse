@@ -51,9 +51,9 @@ internal sealed partial class PomodoroStatsPage : ContentPage, IDisposable
         ];
 
         var initial = _service.GetSnapshot();
-        byte[] initialPng = PomodoroChartRenderer.RenderStatsChartPng(initial);
-        string initialUri = $"data:image/png;base64,{Convert.ToBase64String(initialPng)}";
-        _cachedContent = BuildContentArray(new MarkdownContent($"![Pomodoro Sessions]({initialUri})"), initial);
+        string initialCard = CardImageStore.Shared.Markdown(
+            "Pomodoro Sessions", "pomodoro-stats", () => PomodoroChartRenderer.RenderStatsChartPng(initial));
+        _cachedContent = BuildContentArray(new MarkdownContent(initialCard), initial);
 
         _service.StateChanged += RequestRefresh;
         RequestRefresh();

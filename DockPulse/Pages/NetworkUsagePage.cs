@@ -15,62 +15,61 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
     private readonly NetworkUsageService _service;
     private readonly NetworkDashboardPage _dashboardPage;
     private readonly object _itemsLock = new();
-    private IListItem[] _cachedItems;
+    private readonly bool _inDock;
+    private NetworkUsageSnapshot? _snapshot;
+    private IListItem[]? _items; // built when the page is shown, so charts aren't drawn while nobody looks
 
     public Action? OnManualRefresh { get; set; }
 
     public static IconInfo CreateNetworkLogoIcon() =>
         IconHelpers.FromRelativePaths("Assets\\NetworkUsage-light.png", "Assets\\NetworkUsage-dark.png");
 
-    public NetworkUsagePage(NetworkUsageService service, NetworkDashboardPage dashboardPage)
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
+    public NetworkUsagePage(NetworkUsageService service, NetworkDashboardPage dashboardPage, bool inDock)
     {
         _service = service;
         _dashboardPage = dashboardPage;
+        _inDock = inDock;
 
-        Id = "com.dockpulse.page.network";
+        Id = inDock ? "com.dockpulse.page.network.dock" : "com.dockpulse.page.network";
         Name = "Network Usage";
-        Title = "Network Data Usage (Today & This Month)";
+        Title = "Network Usage";
         Icon = CreateNetworkLogoIcon();
         PlaceholderText = "Filter network adapters...";
         ShowDetails = true;
-
-        _cachedItems =
-        [
-            new ListItem(new ActionCommand("Refresh Now", TriggerRefresh, new IconInfo("\uE72C")))
-            {
-                Title = "Loading network usage data...",
-                Subtitle = "Reading Windows Data Usage (SRUM) statistics",
-                Icon = CreateNetworkLogoIcon(),
-            },
-        ];
     }
 
     public void UpdateSnapshot(NetworkUsageSnapshot snapshot)
     {
-        _dashboardPage.UpdateSnapshot(snapshot);
-        var built = BuildItems(snapshot);
         lock (_itemsLock)
         {
-            _cachedItems = built;
+            _snapshot = snapshot;
+            _items = null;
         }
 
-        RaiseItemsChanged(built.Length);
+        RaiseItemsChanged();
     }
 
     public override IListItem[] GetItems()
     {
         lock (_itemsLock)
         {
-            return _cachedItems;
+            return _items ??= _snapshot is null ? BuildLoadingItems() : BuildItems(_snapshot);
         }
     }
 
+    private IListItem[] BuildLoadingItems() =>
+    [
+        new ListItem(new ActionCommand("Refresh Now", TriggerRefresh, new IconInfo("\uE72C")))
+        {
+            Title = "Loading network usage data...",
+            Subtitle = "Reading Windows Data Usage (SRUM) statistics",
+            Icon = CreateNetworkLogoIcon(),
+        },
+    ];
+
     private IListItem[] BuildItems(NetworkUsageSnapshot snapshot)
     {
-        // Details-pane charts are Markdown images: Command Palette shows them at natural size and clips
-        // anything wider than the pane (about 345 px at its default size), so keep them narrower than that.
-        const int DetailsChartWidth = 320;
-
         var items = new List<IListItem>();
 
         string peakHour = NetworkUsageService.FormatPeakHour(snapshot.HourlyToday);
@@ -78,47 +77,43 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
         ulong dailyAvg = snapshot.TotalMonth / (ulong)Math.Max(1, snapshot.CurrentDay);
         string monthLabel = snapshot.MonthStart.ToString("MMM yyyy", CultureInfo.InvariantCulture);
 
-        string todayChartUri = NetworkChartRenderer.RenderBarChartDataUri(
+        string todayChart = ChartMarkdown(
+            "Today Hourly Usage",
+            "network-today",
+            snapshot,
             title: "Today Hourly",
             subtitle: $"SINCE 00:00  |  PEAK: {peakHour.ToUpperInvariant()}",
             buckets: snapshot.HourlyToday,
-            activeBucketIndex: snapshot.CurrentHour,
-            isDarkTheme: true,
-            width: DetailsChartWidth,
-            height: 185);
+            activeBucketIndex: snapshot.CurrentHour);
 
-        string monthChartUri = NetworkChartRenderer.RenderBarChartDataUri(
+        string monthChart = ChartMarkdown(
+            "Monthly Daily Usage",
+            "network-month",
+            snapshot,
             title: $"{monthLabel} Daily",
             subtitle: $"PEAK: {peakDay.ToUpperInvariant()}  |  AVG: {NetworkUsageService.FormatBytes(dailyAvg)}/DAY",
             buckets: snapshot.DailyMonth,
-            activeBucketIndex: snapshot.CurrentDay - 1,
-            isDarkTheme: true,
-            width: DetailsChartWidth,
-            height: 185);
+            activeBucketIndex: snapshot.CurrentDay - 1);
 
-        var todayDetails = new Details
-        {
-            Title = "Today (Hourly Usage)",
-            Body =
-                $"![Today Hourly Usage]({todayChartUri})\n\n" +
-                $"**Total:** {NetworkUsageService.FormatBytes(snapshot.TotalToday)}  \n" +
-                $"**Download:** {NetworkUsageService.FormatBytes(snapshot.TotalReceivedToday)}  •  " +
-                $"**Upload:** {NetworkUsageService.FormatBytes(snapshot.TotalSentToday)}  \n" +
-                $"**Peak Hour:** {peakHour}  \n" +
-                $"_Updated at {snapshot.UpdatedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}_",
-        };
+        var todayDetails = DockPulseHelpers.CreateDetails(
+            "Today (Hourly Usage)",
+            $"{todayChart}\n\n" +
+            $"**Total:** {NetworkUsageService.FormatBytes(snapshot.TotalToday)}  \n" +
+            $"**Download:** {NetworkUsageService.FormatBytes(snapshot.TotalReceivedToday)}  •  " +
+            $"**Upload:** {NetworkUsageService.FormatBytes(snapshot.TotalSentToday)}  \n" +
+            $"**Peak Hour:** {peakHour}  \n" +
+            $"_Updated at {snapshot.UpdatedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}_",
+            _inDock);
 
-        var monthDetails = new Details
-        {
-            Title = $"{monthLabel} (Daily Usage)",
-            Body =
-                $"![Monthly Daily Usage]({monthChartUri})\n\n" +
-                $"**Total:** {NetworkUsageService.FormatBytes(snapshot.TotalMonth)}  \n" +
-                $"**Download:** {NetworkUsageService.FormatBytes(snapshot.TotalReceivedMonth)}  •  " +
-                $"**Upload:** {NetworkUsageService.FormatBytes(snapshot.TotalSentMonth)}  \n" +
-                $"**Daily Average:** {NetworkUsageService.FormatBytes(dailyAvg)}  •  " +
-                $"**Peak Day:** {peakDay}",
-        };
+        var monthDetails = DockPulseHelpers.CreateDetails(
+            $"{monthLabel} (Daily Usage)",
+            $"{monthChart}\n\n" +
+            $"**Total:** {NetworkUsageService.FormatBytes(snapshot.TotalMonth)}  \n" +
+            $"**Download:** {NetworkUsageService.FormatBytes(snapshot.TotalReceivedMonth)}  •  " +
+            $"**Upload:** {NetworkUsageService.FormatBytes(snapshot.TotalSentMonth)}  \n" +
+            $"**Daily Average:** {NetworkUsageService.FormatBytes(dailyAvg)}  •  " +
+            $"**Peak Day:** {peakDay}",
+            _inDock);
 
         items.Add(new ListItem(OpenDashboardCommand(NetworkDashboardPage.DashboardRange.Today))
         {
@@ -160,14 +155,14 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
             }
 
             string adapterPeakDay = NetworkUsageService.FormatPeakDay(adapter.DailyMonth, snapshot.MonthStart);
-            string adapterChartUri = NetworkChartRenderer.RenderBarChartDataUri(
+            string adapterChart = ChartMarkdown(
+                $"{adapter.ProfileName} Monthly Usage",
+                $"network-adapter-{items.Count}",
+                snapshot,
                 title: $"{TruncateChartTitle(adapter.ProfileName, 14)} ({monthLabel})",
                 subtitle: $"TODAY: {NetworkUsageService.FormatBytes(adapter.TotalToday)}  |  PEAK: {adapterPeakDay.ToUpperInvariant()}",
                 buckets: adapter.DailyMonth,
-                activeBucketIndex: snapshot.CurrentDay - 1,
-                isDarkTheme: true,
-                width: DetailsChartWidth,
-                height: 185);
+                activeBucketIndex: snapshot.CurrentDay - 1);
 
             items.Add(new ListItem(new OpenUriCommand("Open Data Usage Settings", "ms-settings:datausage", CreateNetworkLogoIcon()))
             {
@@ -175,17 +170,15 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
                 Subtitle = $"Today ↓{NetworkUsageService.FormatBytes(adapter.ReceivedToday)} ↑{NetworkUsageService.FormatBytes(adapter.SentToday)}  |  Month ↓{NetworkUsageService.FormatBytes(adapter.ReceivedMonth)} ↑{NetworkUsageService.FormatBytes(adapter.SentMonth)}",
                 Icon = new IconInfo(adapter.IsActiveInternet ? "\uE701" : "\uE839"),
                 Tags = [.. tags],
-                Details = new Details
-                {
-                    Title = adapter.ProfileName,
-                    Body =
-                        $"![{adapter.ProfileName} Monthly Usage]({adapterChartUri})\n\n" +
-                        $"**Today:** {NetworkUsageService.FormatBytes(adapter.TotalToday)} " +
-                        $"(↓ {NetworkUsageService.FormatBytes(adapter.ReceivedToday)} • ↑ {NetworkUsageService.FormatBytes(adapter.SentToday)})  \n" +
-                        $"**This Month:** {NetworkUsageService.FormatBytes(adapter.TotalMonth)} " +
-                        $"(↓ {NetworkUsageService.FormatBytes(adapter.ReceivedMonth)} • ↑ {NetworkUsageService.FormatBytes(adapter.SentMonth)})  \n" +
-                        $"**Peak Day:** {adapterPeakDay}",
-                },
+                Details = DockPulseHelpers.CreateDetails(
+                    adapter.ProfileName,
+                    $"{adapterChart}\n\n" +
+                    $"**Today:** {NetworkUsageService.FormatBytes(adapter.TotalToday)} " +
+                    $"(↓ {NetworkUsageService.FormatBytes(adapter.ReceivedToday)} • ↑ {NetworkUsageService.FormatBytes(adapter.SentToday)})  \n" +
+                    $"**This Month:** {NetworkUsageService.FormatBytes(adapter.TotalMonth)} " +
+                    $"(↓ {NetworkUsageService.FormatBytes(adapter.ReceivedMonth)} • ↑ {NetworkUsageService.FormatBytes(adapter.SentMonth)})  \n" +
+                    $"**Peak Day:** {adapterPeakDay}",
+                    _inDock),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand("Refresh Now", TriggerRefresh, new IconInfo("\uE72C"))),
@@ -211,6 +204,21 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
 
         return [.. items];
     }
+
+    private static string ChartMarkdown(
+        string altText,
+        string card,
+        NetworkUsageSnapshot snapshot,
+        string title,
+        string subtitle,
+        IReadOnlyList<UsageBucket> buckets,
+        int activeBucketIndex) =>
+        CardImageStore.Shared.Markdown(
+            altText,
+            card,
+            () => NetworkChartRenderer.RenderBarChartPng(
+                title, subtitle, buckets, activeBucketIndex, isDarkTheme: true, width: 446, height: 220, scale: 2),
+            version: snapshot.UpdatedAt.Ticks.ToString(CultureInfo.InvariantCulture));
 
     private ActionCommand OpenDashboardCommand(NetworkDashboardPage.DashboardRange range) =>
         new(
@@ -239,6 +247,7 @@ internal sealed partial class NetworkUsagePage : ListPage, IDisposable
         try
         {
             var latest = await _service.GetUsageAsync().ConfigureAwait(false);
+            _dashboardPage.UpdateSnapshot(latest);
             UpdateSnapshot(latest);
         }
         finally

@@ -12,16 +12,22 @@ internal sealed partial class NetworkUsageDockBandItem : ListItem, IDisposable
 {
     private readonly NetworkUsageService _service;
     private readonly NetworkUsagePage _page;
+    private readonly NetworkUsagePage _windowPage;
+    private readonly NetworkDashboardPage _dashboardPage;
     private readonly Timer _timer;
     private int _isRefreshing;
 
     public NetworkUsageDockBandItem(
         NetworkUsageService service,
-        NetworkUsagePage page)
+        NetworkUsagePage page,
+        NetworkUsagePage windowPage,
+        NetworkDashboardPage dashboardPage)
         : base(page)
     {
         _service = service;
         _page = page;
+        _windowPage = windowPage;
+        _dashboardPage = dashboardPage;
 
         Title = "-- GB";
         Subtitle = "Mo --";
@@ -47,7 +53,9 @@ internal sealed partial class NetworkUsageDockBandItem : ListItem, IDisposable
         try
         {
             var snapshot = await _service.GetUsageAsync().ConfigureAwait(false);
+            _dashboardPage.UpdateSnapshot(snapshot);
             _page.UpdateSnapshot(snapshot);
+            _windowPage.UpdateSnapshot(snapshot);
 
             Title = NetworkUsageService.FormatBytes(snapshot.TotalToday);
             Subtitle = $"Mo {NetworkUsageService.FormatBytes(snapshot.TotalMonth)}";

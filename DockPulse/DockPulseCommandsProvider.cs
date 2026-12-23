@@ -21,25 +21,34 @@ public partial class DockPulseCommandsProvider : CommandProvider
     private readonly TodayService _todayService;
     private readonly PomodoroService _pomodoroService;
 
+    // Pages opened from the Dock are separate from the ones in the Command Palette window: the Dock panel is
+    // narrower, so its Prayer and Calendar cards differ, and its details pane has another size.
     private readonly WirelessDevicesPage _wirelessPage;
     private readonly NetworkDashboardPage _networkDashboardPage;
     private readonly NetworkUsagePage _networkPage;
+    private readonly NetworkUsagePage _networkDockPage;
     private readonly LocationPage _locationPage;
     private readonly CalendarSettingsPage _calendarSettingsPage;
     private readonly CalendarPage _calendarPage;
+    private readonly CalendarPage _calendarDockPage;
     private readonly FootballAddTeamPage _footballAddPage;
     private readonly FootballPage _footballPage;
+    private readonly FootballPage _footballDockPage;
     private readonly AnimeAddPage _animeAddPage;
     private readonly AnimePage _animePage;
+    private readonly AnimePage _animeDockPage;
     private readonly PrayerRegionPickerPage _prayerRegionPage;
     private readonly PrayerMethodPickerPage _prayerMethodPage;
     private readonly PrayerTimesPage _prayerPage;
+    private readonly PrayerTimesPage _prayerDockPage;
     private readonly AiDashboardPage _aiDashboardPage;
     private readonly AiDockPickerPage _aiDockPickerPage;
     private readonly AiUsagePage _aiUsagePage;
+    private readonly AiUsagePage _aiUsageDockPage;
     private readonly TodayAddItemPage _todayAddPage;
     private readonly TodaySettingsPage _todaySettingsPage;
     private readonly TodayPage _todayPage;
+    private readonly TodayPage _todayDockPage;
     private readonly PomodoroSettingsPage _pomodoroSettingsPage;
     private readonly PomodoroStatsPage _pomodoroStatsPage;
     private readonly PomodoroPage _pomodoroPage;
@@ -84,40 +93,47 @@ public partial class DockPulseCommandsProvider : CommandProvider
 
         _wirelessPage = new WirelessDevicesPage(_wirelessService);
         _networkDashboardPage = new NetworkDashboardPage();
-        _networkPage = new NetworkUsagePage(_networkService, _networkDashboardPage);
+        _networkPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: false);
+        _networkDockPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: true);
         _locationPage = new LocationPage(_locationService);
         _calendarSettingsPage = new CalendarSettingsPage(_calendarService);
-        _calendarPage = new CalendarPage(_calendarService, _calendarSettingsPage);
+        _calendarPage = new CalendarPage(_calendarService, _calendarSettingsPage, inDock: false);
+        _calendarDockPage = new CalendarPage(_calendarService, _calendarSettingsPage, inDock: true);
         _footballAddPage = new FootballAddTeamPage(_footballService);
-        _footballPage = new FootballPage(_footballService, _footballAddPage);
+        _footballPage = new FootballPage(_footballService, _footballAddPage, inDock: false);
+        _footballDockPage = new FootballPage(_footballService, _footballAddPage, inDock: true);
         _animeAddPage = new AnimeAddPage(_animeService);
-        _animePage = new AnimePage(_animeService, _animeAddPage);
+        _animePage = new AnimePage(_animeService, _animeAddPage, inDock: false);
+        _animeDockPage = new AnimePage(_animeService, _animeAddPage, inDock: true);
 
         _prayerRegionPage = new PrayerRegionPickerPage(_prayerService);
         _prayerMethodPage = new PrayerMethodPickerPage(_prayerService);
-        _prayerPage = new PrayerTimesPage(_prayerService, _prayerRegionPage, _prayerMethodPage);
+        _prayerPage = new PrayerTimesPage(_prayerService, _prayerRegionPage, _prayerMethodPage, inDock: false);
+        _prayerDockPage = new PrayerTimesPage(_prayerService, _prayerRegionPage, _prayerMethodPage, inDock: true);
 
         _aiDashboardPage = new AiDashboardPage(_aiUsageService, _aiDockSettings);
         _aiDockPickerPage = new AiDockPickerPage(_aiUsageService, _aiDockSettings);
-        _aiUsagePage = new AiUsagePage(_aiUsageService, _aiDockSettings, _aiDashboardPage, _aiDockPickerPage);
+        _aiUsagePage = new AiUsagePage(_aiUsageService, _aiDockSettings, _aiDashboardPage, _aiDockPickerPage, inDock: false);
+        _aiUsageDockPage = new AiUsagePage(_aiUsageService, _aiDockSettings, _aiDashboardPage, _aiDockPickerPage, inDock: true);
 
         _todayAddPage = new TodayAddItemPage(_todayService);
         _todaySettingsPage = new TodaySettingsPage(_todayService);
-        _todayPage = new TodayPage(_todayService, _todayAddPage, _todaySettingsPage);
+        _todayPage = new TodayPage(_todayService, _todayAddPage, _todaySettingsPage, inDock: false);
+        _todayDockPage = new TodayPage(_todayService, _todayAddPage, _todaySettingsPage, inDock: true);
 
         _pomodoroSettingsPage = new PomodoroSettingsPage(_pomodoroService);
         _pomodoroStatsPage = new PomodoroStatsPage(_pomodoroService, _pomodoroSettingsPage);
         _pomodoroPage = new PomodoroPage(_pomodoroService, _pomodoroStatsPage, _pomodoroSettingsPage);
 
         _wirelessDockItem = new WirelessBatteryDockBandItem(_wirelessService, _wirelessPage);
-        _networkDockItem = new NetworkUsageDockBandItem(_networkService, _networkPage);
+        _networkDockItem = new NetworkUsageDockBandItem(_networkService, _networkDockPage, _networkPage, _networkDashboardPage);
         _locationDockItem = new LocationDockBandItem(_locationService, _locationPage);
-        _calendarDockItem = new CalendarDockBandItem(_calendarService, _calendarPage, _calendarSettingsPage);
-        _footballDockItem = new FootballDockBandItem(_footballService, _footballPage, _footballAddPage);
-        _animeDockItem = new AnimeDockBandItem(_animeService, _animePage, _animeAddPage);
-        _prayerDockItem = new PrayerTimesDockBandItem(_prayerService, _prayerPage, _prayerRegionPage, _prayerMethodPage);
-        _aiUsageDockItem = new AiUsageDockBandItem(_aiUsageService, _aiDockSettings, _aiUsagePage, _aiDockPickerPage);
-        _todayDockItem = new TodayDockBandItem(_todayService, _todayPage, _todayAddPage, _todaySettingsPage);
+        _calendarDockItem = new CalendarDockBandItem(_calendarService, _calendarDockPage, _calendarSettingsPage);
+        _footballDockItem = new FootballDockBandItem(_footballService, _footballDockPage, _footballAddPage);
+        _animeDockItem = new AnimeDockBandItem(_animeService, _animeDockPage, _animeAddPage);
+        _prayerDockItem = new PrayerTimesDockBandItem(_prayerService, _prayerDockPage, _prayerPage, _prayerRegionPage, _prayerMethodPage);
+        _aiUsageDockItem = new AiUsageDockBandItem(_aiUsageService, _aiDockSettings, _aiUsageDockPage, _aiUsagePage, _aiDockPickerPage);
+        _todayDockItem = new TodayDockBandItem(_todayService, _todayDockPage, _todayAddPage, _todaySettingsPage);
         _pomodoroDockItem = new PomodoroDockBandItem(_pomodoroService, _pomodoroPage, _pomodoroStatsPage, _pomodoroSettingsPage);
         _pomodoroToggleDockItem = new PomodoroToggleDockItem(_pomodoroService, _pomodoroDockItem);
 
@@ -128,9 +144,12 @@ public partial class DockPulseCommandsProvider : CommandProvider
 
         _wirelessPage.OnManualRefresh = () => _ = _wirelessDockItem.RefreshAsync(forceUncached: true);
         _networkPage.OnManualRefresh = () => _ = _networkDockItem.RefreshAsync();
+        _networkDockPage.OnManualRefresh = _networkPage.OnManualRefresh;
         _networkDashboardPage.OnManualRefresh = () => _ = _networkDockItem.RefreshAsync();
         _prayerPage.OnManualRefresh = () => _prayerDockItem.Refresh();
+        _prayerDockPage.OnManualRefresh = _prayerPage.OnManualRefresh;
         _aiUsagePage.OnManualRefresh = () => _aiUsageDockItem.RefreshNow();
+        _aiUsageDockPage.OnManualRefresh = _aiUsagePage.OnManualRefresh;
         _aiDashboardPage.OnManualRefresh = () => _aiUsageDockItem.RefreshNow();
 
         _topLevelCommands =
@@ -422,18 +441,22 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _wirelessDockItem.Dispose();
         _networkDockItem.Dispose();
         _networkPage.Dispose();
+        _networkDockPage.Dispose();
         _networkDashboardPage.Dispose();
         _locationDockItem.Dispose();
         _calendarDockItem.Dispose();
         _footballDockItem.Dispose();
         _footballPage.Dispose();
+        _footballDockPage.Dispose();
         _footballAddPage.Dispose();
         _footballService.Dispose();
         _animeDockItem.Dispose();
         _animePage.Dispose();
+        _animeDockPage.Dispose();
         _animeAddPage.Dispose();
         _animeService.Dispose();
         _calendarPage.Dispose();
+        _calendarDockPage.Dispose();
         _calendarSettingsPage.Dispose();
         _calendarService.Dispose();
         _locationPage.Dispose();
@@ -441,6 +464,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _prayerDockItem.Dispose();
         _aiUsageDockItem.Dispose();
         _aiUsagePage.Dispose();
+        _aiUsageDockPage.Dispose();
         _aiDashboardPage.Dispose();
         _aiDockPickerPage.Dispose();
         _todayDockItem.Dispose();

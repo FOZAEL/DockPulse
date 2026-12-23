@@ -65,10 +65,11 @@ public static class NetworkChartRenderer
         int activeBucketIndex,
         bool isDarkTheme,
         int width = DefaultWidth,
-        int height = DefaultHeight)
+        int height = DefaultHeight,
+        int scale = 1)
     {
         var palette = isDarkTheme ? DarkPalette : LightPalette;
-        var canvas = new PixelCanvas(width, height);
+        var canvas = new PixelCanvas(width, height, scale);
 
         // Rounded card background & subtle 1px border
         canvas.FillRoundedRect(0, 0, width, height, 12, palette.CardBg);
@@ -244,20 +245,7 @@ public static class NetworkChartRenderer
             }
         }
 
-        return EncodePng(canvas.RgbaBytes, width, height);
-    }
-
-    public static string RenderBarChartDataUri(
-        string title,
-        string subtitle,
-        IReadOnlyList<UsageBucket> buckets,
-        int activeBucketIndex,
-        bool isDarkTheme = true,
-        int width = DefaultWidth,
-        int height = DefaultHeight)
-    {
-        var png = RenderBarChartPng(title, subtitle, buckets, activeBucketIndex, isDarkTheme, width, height);
-        return $"data:image/png;base64,{Convert.ToBase64String(png)}";
+        return EncodePng(canvas.RgbaBytes, canvas.Width, canvas.Height);
     }
 
     private static bool ShouldDrawXLabel(int index, int count)
@@ -352,7 +340,7 @@ public static class NetworkChartRenderer
         {
             if (((x - x1) % 6) < 3)
             {
-                canvas.SetPixel(x, y, color);
+                canvas.FillRect(x, y, 1, 1, color);
             }
         }
     }
@@ -472,22 +460,28 @@ public static class NetworkChartRenderer
         return crc ^ 0xFFFFFFFFU;
     }
 
+    /// <summary>Takes 1x coordinates and draws them at <c>scale</c> pixels per unit.</summary>
     private sealed class PixelCanvas
     {
+        private readonly int _scale;
+
+        /// <summary>Width of the image in pixels.</summary>
         public int Width { get; }
 
+        /// <summary>Height of the image in pixels.</summary>
         public int Height { get; }
 
         public byte[] RgbaBytes { get; }
 
-        public PixelCanvas(int width, int height)
+        public PixelCanvas(int width, int height, int scale)
         {
-            Width = width;
-            Height = height;
-            RgbaBytes = new byte[width * height * 4];
+            _scale = scale;
+            Width = width * scale;
+            Height = height * scale;
+            RgbaBytes = new byte[Width * Height * 4];
         }
 
-        public void SetPixel(int x, int y, Rgba color)
+        private void SetPixel(int x, int y, Rgba color)
         {
             if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
             {
@@ -515,14 +509,15 @@ public static class NetworkChartRenderer
 
         public void DrawHLine(int x1, int x2, int y, Rgba color)
         {
-            for (int x = x1; x <= x2; x++)
-            {
-                SetPixel(x, y, color);
-            }
+            FillRect(x1, y, x2 - x1 + 1, 1, color);
         }
 
         public void FillRect(int x, int y, int w, int h, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
             int xEnd = Math.Min(Width, x + w);
             int yEnd = Math.Min(Height, y + h);
             int xStart = Math.Max(0, x);
@@ -539,6 +534,11 @@ public static class NetworkChartRenderer
 
         public void FillRoundedRect(int x, int y, int w, int h, int radius, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
             int r = Math.Min(radius, Math.Min(w, h) / 2);
             double rSq = r * r;
 
@@ -556,6 +556,11 @@ public static class NetworkChartRenderer
 
         public void FillTopRoundedRect(int x, int y, int w, int h, int radius, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
             int r = Math.Min(radius, Math.Min(w / 2, h));
             double rSq = r * r;
 
@@ -573,15 +578,20 @@ public static class NetworkChartRenderer
 
         public void DrawRoundedRectBorder(int x, int y, int w, int h, int radius, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
             int r = Math.Min(radius, Math.Min(w, h) / 2);
             double rOuter = r * r;
-            double rInner = Math.Max(0, r - 1) * Math.Max(0, r - 1);
+            double rInner = Math.Max(0, r - _scale) * Math.Max(0, r - _scale);
 
             for (int py = 0; py < h; py++)
             {
                 for (int px = 0; px < w; px++)
                 {
-                    bool onEdge = px == 0 || py == 0 || px == w - 1 || py == h - 1;
+                    bool onEdge = px < _scale || py < _scale || px >= w - _scale || py >= h - _scale;
                     bool inCorner = (px < r || px >= w - r) && (py < r || py >= h - r);
 
                     if (!inCorner)

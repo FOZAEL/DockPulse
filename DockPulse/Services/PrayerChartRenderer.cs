@@ -13,8 +13,15 @@ namespace DockPulse.Services;
 /// </summary>
 public static class PrayerChartRenderer
 {
-    public const int DefaultWidth = 820;
-    public const int DefaultHeight = 218;
+    /// <summary>Pixels per 1x unit, so the card stays sharp when Command Palette scales it to the page width.</summary>
+    private const int Scale = 2;
+
+    private const int WideWidth = 820;
+    private const int WideHeight = 218;
+
+    // The Dock panel's page column is 474 px wide
+    private const int NarrowWidth = 474;
+    private const int NarrowHeight = 240;
 
     private readonly record struct Rgba(byte R, byte G, byte B, byte A = 255);
 
@@ -40,12 +47,13 @@ public static class PrayerChartRenderer
 
     private static readonly int[] MilestoneBarIndices = [3, 13, 24, 36, 47, 57];
 
-    public static byte[] RenderScheduleCardPng(
-        PrayerScheduleSnapshot snapshot,
-        int width = DefaultWidth,
-        int height = DefaultHeight)
+    /// <param name="snapshot">Today's schedule.</param>
+    /// <param name="narrow">True for the Dock panel, false for the Command Palette window.</param>
+    public static byte[] RenderScheduleCardPng(PrayerScheduleSnapshot snapshot, bool narrow)
     {
-        var canvas = new RadialCanvas(width, height);
+        int width = narrow ? NarrowWidth : WideWidth;
+        int height = narrow ? NarrowHeight : WideHeight;
+        var canvas = new RadialCanvas(width, height, Scale);
 
         // 1. Rounded card surface & 1px border (identical to NetworkChartRenderer)
         canvas.FillAntiAliasedRoundedRect(0, 0, width, height, 12.0, CardBg, CardBorder);
@@ -81,9 +89,9 @@ public static class PrayerChartRenderer
 
         // Subtle dashed grid lines + horizon baseline
         int cx = width / 2;
-        const int baseY = 198;
-        canvas.DrawDashedHLine(padLeft, width - padRight, 96, GridLine);
-        canvas.DrawDashedHLine(padLeft, width - padRight, 148, GridLine);
+        int baseY = height - 20;
+        canvas.DrawDashedHLine(padLeft, width - padRight, narrow ? 116 : 96, GridLine);
+        canvas.DrawDashedHLine(padLeft, width - padRight, narrow ? 168 : 148, GridLine);
         canvas.DrawHLine(padLeft, width - padRight, baseY, AxisLine);
 
         // Extract the 6 daily milestones (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha)
@@ -124,10 +132,7 @@ public static class PrayerChartRenderer
 
         int targetK = targetMilestoneIdx >= 0 ? MilestoneBarIndices[targetMilestoneIdx] : -1;
 
-        const double rIn = 108.0;
-        const double rOut = 122.0;
-        const double rPtrIn = 103.0;
-        const double rPtrOut = 136.0;
+        var (rIn, rOut, rPtrIn, rPtrOut) = narrow ? (92.0, 106.0, 87.0, 118.0) : (108.0, 122.0, 103.0, 136.0);
 
         // Ambient radial cyan glow inside the semicircle
         canvas.FillSemicircleGlow(cx, baseY, rOut, CyanAccent, maxAlpha: 20);
@@ -223,9 +228,17 @@ public static class PrayerChartRenderer
         }
 
         // 5. Center hero countdown inside the barred semicircle
-        string centerTitle = targetName.ToUpperInvariant();
-        int centerTitleW = RadialCanvas.MeasureText(centerTitle, scale: 3);
-        canvas.DrawText(centerTitle, cx - (centerTitleW / 2), baseY - 86, TextPrimary, scale: 3);
+        if (narrow)
+        {
+            // The bitmap font at this size would touch the bars of the smaller dial
+            canvas.DrawSegoeCentered(targetName, cx, baseY - 54, sizePx: 22, weight: 700, TextPrimary);
+        }
+        else
+        {
+            string centerTitle = targetName.ToUpperInvariant();
+            int centerTitleW = RadialCanvas.MeasureText(centerTitle, scale: 3);
+            canvas.DrawText(centerTitle, cx - (centerTitleW / 2), baseY - 86, TextPrimary, scale: 3);
+        }
 
         int totalUntilMins = Math.Max(0, (int)Math.Ceiling(snapshot.TimeUntilNext.TotalMinutes));
         string pillText = snapshot.IsExactPrayerMinute
@@ -233,20 +246,20 @@ public static class PrayerChartRenderer
             : $"TIME LEFT  •  {totalUntilMins / 60}H {(totalUntilMins % 60).ToString("00", CultureInfo.InvariantCulture)}M";
 
         int cdTextW = RadialCanvas.MeasureText(pillText, scale: 1);
-        int cdPillW = Math.Max(150, cdTextW + 24);
-        const int cdPillH = 23;
+        int cdPillW = narrow ? Math.Max(136, cdTextW + 22) : Math.Max(150, cdTextW + 24);
+        int cdPillH = narrow ? 21 : 23;
         int cdPillX = cx - (cdPillW / 2);
-        int cdPillY = baseY - 53;
+        int cdPillY = baseY - (narrow ? 44 : 53);
         canvas.FillAntiAliasedRoundedRect(cdPillX, cdPillY, cdPillW, cdPillH, cdPillH / 2.0, PillFill, PillBorder);
-        canvas.DrawText(pillText, cx - (cdTextW / 2), cdPillY + 8, CyanHighlight, scale: 1);
+        canvas.DrawText(pillText, cx - (cdTextW / 2), cdPillY + ((cdPillH - PixelFont.GlyphHeight) / 2), CyanHighlight, scale: 1);
 
         string bottomCaption = snapshot.IsExactPrayerMinute
             ? "PRAYER TIME REACHED"
             : $"STARTS AT {snapshot.NextPrayerTime:HH:mm}{(snapshot.NextPrayerIsTomorrow ? " (TOMORROW)" : string.Empty)}";
         int capW = RadialCanvas.MeasureText(bottomCaption, scale: 1);
-        canvas.DrawText(bottomCaption, cx - (capW / 2), baseY - 19, TextSecondary, scale: 1);
+        canvas.DrawText(bottomCaption, cx - (capW / 2), baseY - (narrow ? 15 : 19), TextSecondary, scale: 1);
 
-        return EncodePng(canvas.RgbaBytes, width, height);
+        return EncodePng(canvas.RgbaBytes, canvas.Width, canvas.Height);
     }
 
     private static List<MilestonePoint> ExtractSixMilestones(IReadOnlyList<PrayerEntry> entries)
@@ -386,22 +399,28 @@ public static class PrayerChartRenderer
         return crc ^ 0xFFFFFFFFU;
     }
 
+    /// <summary>Takes 1x coordinates and draws them at <c>scale</c> pixels per unit.</summary>
     private sealed class RadialCanvas
     {
+        private readonly int _scale;
+
+        /// <summary>Width of the image in pixels.</summary>
         public int Width { get; }
 
+        /// <summary>Height of the image in pixels.</summary>
         public int Height { get; }
 
         public byte[] RgbaBytes { get; }
 
-        public RadialCanvas(int width, int height)
+        public RadialCanvas(int width, int height, int scale)
         {
-            Width = width;
-            Height = height;
-            RgbaBytes = new byte[width * height * 4];
+            _scale = scale;
+            Width = width * scale;
+            Height = height * scale;
+            RgbaBytes = new byte[Width * Height * 4];
         }
 
-        public void BlendPixel(int x, int y, Rgba color, double coverage = 1.0)
+        private void BlendPixel(int x, int y, Rgba color, double coverage = 1.0)
         {
             if ((uint)x >= (uint)Width || (uint)y >= (uint)Height || coverage <= 0.0)
             {
@@ -449,10 +468,7 @@ public static class PrayerChartRenderer
 
         public void DrawHLine(int x1, int x2, int y, Rgba color)
         {
-            for (int x = x1; x <= x2; x++)
-            {
-                BlendPixel(x, y, color);
-            }
+            FillRect(x1, y, x2 - x1 + 1, 1, color);
         }
 
         public void DrawDashedHLine(int x1, int x2, int y, Rgba color)
@@ -461,17 +477,17 @@ public static class PrayerChartRenderer
             {
                 if (((x - x1) % 6) < 3)
                 {
-                    BlendPixel(x, y, color);
+                    FillRect(x, y, 1, 1, color);
                 }
             }
         }
 
         public void FillRect(int x, int y, int w, int h, Rgba color)
         {
-            int xStart = Math.Max(0, x);
-            int yStart = Math.Max(0, y);
-            int xEnd = Math.Min(Width, x + w);
-            int yEnd = Math.Min(Height, y + h);
+            int xStart = Math.Max(0, x * _scale);
+            int yStart = Math.Max(0, y * _scale);
+            int xEnd = Math.Min(Width, (x + w) * _scale);
+            int yEnd = Math.Min(Height, (y + h) * _scale);
 
             for (int py = yStart; py < yEnd; py++)
             {
@@ -484,6 +500,13 @@ public static class PrayerChartRenderer
 
         public void FillAntiAliasedRoundedRect(int x, int y, int w, int h, double radius, Rgba fill, Rgba? border)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
+            double halfBorder = _scale / 2.0;
+
             double r = Math.Min(radius, Math.Min(w, h) / 2.0);
             double halfW = w / 2.0;
             double halfH = h / 2.0;
@@ -515,9 +538,9 @@ public static class PrayerChartRenderer
 
                     if (border is Rgba bCol)
                     {
-                        // 1px centered inner border along sdf in [-1.0, 0.0]
-                        double borderDist = Math.Abs(sdf + 0.5);
-                        double borderCov = Math.Clamp(1.0 - borderDist, 0.0, 1.0);
+                        // One unit wide, just inside the edge: sdf in [-scale, 0]
+                        double borderDist = Math.Abs(sdf + halfBorder);
+                        double borderCov = Math.Clamp(halfBorder + 0.5 - borderDist, 0.0, 1.0);
                         if (borderCov > 0.0)
                         {
                             BlendPixel(px, py, bCol, borderCov);
@@ -529,12 +552,16 @@ public static class PrayerChartRenderer
 
         public void FillSemicircleGlow(int cx, int baseY, double maxRadius, Rgba tint, byte maxAlpha)
         {
+            cx *= _scale;
+            baseY *= _scale;
+            maxRadius *= _scale;
+
             int xStart = Math.Max(0, (int)Math.Floor(cx - maxRadius));
             int xEnd = Math.Min(Width - 1, (int)Math.Ceiling(cx + maxRadius));
             int yStart = Math.Max(0, (int)Math.Floor(baseY - maxRadius));
             int yEnd = Math.Min(Height - 1, baseY);
 
-            double glowCenterY = baseY - 28.0;
+            double glowCenterY = baseY - (28.0 * _scale);
             for (int py = yStart; py <= yEnd; py++)
             {
                 double dySemi = (py + 0.5) - baseY;
@@ -563,6 +590,12 @@ public static class PrayerChartRenderer
 
         public void DrawCapsuleLine(double x0, double y0, double x1, double y1, double halfThickness, Rgba color)
         {
+            x0 *= _scale;
+            y0 *= _scale;
+            x1 *= _scale;
+            y1 *= _scale;
+            halfThickness *= _scale;
+
             int pad = (int)Math.Ceiling(halfThickness + 1.5);
             int minX = Math.Max(0, (int)Math.Floor(Math.Min(x0, x1)) - pad);
             int maxX = Math.Min(Width - 1, (int)Math.Ceiling(Math.Max(x0, x1)) + pad);
@@ -594,30 +627,20 @@ public static class PrayerChartRenderer
             }
         }
 
-        public static int MeasureText(string text, int scale)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return 0;
-            }
-
-            return ((text.Length * 6) - 1) * scale;
-        }
+        public static int MeasureText(string text, int scale) => PixelFont.Measure(text, scale);
 
         public void DrawText(string text, int x, int y, Rgba color, int scale = 1)
         {
             int cursorX = x;
-            foreach (char rawChar in text)
+            foreach (char ch in text)
             {
-                char ch = char.ToUpperInvariant(rawChar);
-                if (Glyphs.TryGetValue(ch, out var rows))
+                if (PixelFont.Rows(ch) is { } rows)
                 {
-                    for (int row = 0; row < 7; row++)
+                    for (int row = 0; row < PixelFont.GlyphHeight; row++)
                     {
-                        byte bits = rows[row];
-                        for (int col = 0; col < 5; col++)
+                        for (int col = 0; col < PixelFont.GlyphWidth; col++)
                         {
-                            if ((bits & (1 << (4 - col))) != 0)
+                            if ((rows[row] & (1 << (PixelFont.GlyphWidth - 1 - col))) != 0)
                             {
                                 FillRect(cursorX + (col * scale), y + (row * scale), scale, scale, color);
                             }
@@ -625,63 +648,30 @@ public static class PrayerChartRenderer
                     }
                 }
 
-                cursorX += 6 * scale;
+                cursorX += PixelFont.Advance * scale;
             }
         }
 
-        private static readonly Dictionary<char, byte[]> Glyphs = new()
+        /// <summary>Segoe UI text centered on <paramref name="cx"/>, for the narrow card's prayer name.</summary>
+        public void DrawSegoeCentered(string text, int cx, int baselineY, int sizePx, int weight, Rgba color)
         {
-            [' '] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
-            ['0'] = [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
-            ['1'] = [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
-            ['2'] = [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
-            ['3'] = [0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E],
-            ['4'] = [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
-            ['5'] = [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
-            ['6'] = [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
-            ['7'] = [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
-            ['8'] = [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
-            ['9'] = [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
-            ['A'] = [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-            ['B'] = [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-            ['C'] = [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-            ['D'] = [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
-            ['E'] = [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
-            ['F'] = [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
-            ['G'] = [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
-            ['H'] = [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-            ['I'] = [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
-            ['J'] = [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C],
-            ['K'] = [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
-            ['L'] = [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-            ['M'] = [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
-            ['N'] = [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
-            ['O'] = [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-            ['P'] = [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-            ['Q'] = [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
-            ['R'] = [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
-            ['S'] = [0x0E, 0x11, 0x10, 0x0E, 0x01, 0x11, 0x0E],
-            ['T'] = [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-            ['U'] = [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-            ['V'] = [0x11, 0x11, 0x11, 0x11, 0x0A, 0x0A, 0x04],
-            ['W'] = [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
-            ['X'] = [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
-            ['Y'] = [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
-            ['Z'] = [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
-            ['.'] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
-            [','] = [0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08],
-            [':'] = [0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00],
-            ['-'] = [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
-            ['/'] = [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
-            ['('] = [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
-            [')'] = [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
-            ['%'] = [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
-            ['+'] = [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
-            ['|'] = [0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-            ['_'] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F],
-            ['•'] = [0x00, 0x00, 0x06, 0x06, 0x00, 0x00, 0x00],
-            ['↑'] = [0x04, 0x0E, 0x15, 0x04, 0x04, 0x04, 0x04],
-            ['↓'] = [0x04, 0x04, 0x04, 0x04, 0x15, 0x0E, 0x04],
-        };
+            const string family = "Segoe UI";
+            int px = sizePx * _scale;
+            if (GdiText.Render(text, px, weight, family) is not { } mask)
+            {
+                return;
+            }
+
+            // GdiText.Render draws with a left margin of an eighth of the font size
+            int left = (cx * _scale) - (GdiText.Measure(text, px, weight, family) / 2) - (px / 8);
+            int top = (baselineY * _scale) - mask.Baseline;
+            for (int y = 0; y < mask.Height; y++)
+            {
+                for (int x = 0; x < mask.Width; x++)
+                {
+                    BlendPixel(left + x, top + y, color, mask.Coverage[(y * mask.Width) + x] / 255.0);
+                }
+            }
+        }
     }
 }

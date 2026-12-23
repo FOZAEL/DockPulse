@@ -143,9 +143,21 @@
     border: 1px solid var(--stroke-strong); border-radius: 8px;
     box-shadow: var(--shadow); overflow: hidden;
   }
+  /* Dock panel (PowerToys 0.103+). Real sizes: 498 px page column, 480 px details pane (ContentSize.Large), at most
+     560 px tall. Section headers are not shown there and each row is a single line. */
+  .palette.flyout { width: max-content; max-width: 100%; height: auto; max-height: 560px; }
+  .palette.flyout .list { flex: 0 0 498px; }
+  .palette.flyout .details { flex: 0 0 480px; padding: 16px; }
+  .palette.flyout .content { flex: 0 0 498px; padding: 12px; }
+  .palette.flyout .content + .details { border-left: 1px solid var(--stroke); }
+  .palette.flyout .prayer-card-wrap { padding: 8px 8px 4px; }
+  .palette.flyout .row { min-height: 44px; padding: 6px 12px; }
+  .palette.flyout .list:not(.stacked) .txt { display: flex; align-items: baseline; gap: 10px; }
+  .palette.flyout .list:not(.stacked) .ti { flex: 0 1 auto; }
+  .palette.flyout .list:not(.stacked) .su { flex: 1 1 0; min-width: 0; }
   .pal-top {
     display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-    border-bottom: 1px solid var(--stroke);
+    border-bottom: 1px solid var(--stroke); min-height: 53px;
   }
   .pal-top .lead {
     width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent;
@@ -162,7 +174,7 @@
   .pal-top input:disabled { cursor: default; }
   .pal-body { flex: 1; min-height: 0; display: flex; }
   .list { flex: 1; min-width: 0; overflow-y: auto; padding: 4px; }
-  .list.with-details { flex: 1 1 auto; border-right: 1px solid var(--stroke); }
+  .list.with-details { flex: 1 1 0; border-right: 1px solid var(--stroke); }
   .row {
     position: relative; display: flex; align-items: center; gap: 12px;
     padding: 8px 12px; border-radius: 4px; cursor: default; min-height: 52px;
@@ -204,8 +216,9 @@
   }
   .sec-hdr:first-child { margin-top: 0; border-top: 0; padding-top: 6px; }
 
-  /* Same content width as Command Palette's details pane at its default size (~345 px); wider images get clipped */
-  .details { flex: 0 0 381px; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 18px; }
+  /* Command Palette window: list and details share the width equally (ContentSize.Medium). Cards scale to the pane. */
+  .details { flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 18px; }
+  .details[hidden] { display: none; }
   .details h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
 
   .content { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
@@ -328,6 +341,10 @@
       <button data-theme-btn="light" aria-pressed="false">Light</button>
       <button data-theme-btn="dark" aria-pressed="false">Dark</button>
     </div>
+    <div class="seg" id="hostSeg" role="group" aria-label="Where the page opens">
+      <button data-host-btn="flyout" aria-pressed="true">Dock panel</button>
+      <button data-host-btn="palette" aria-pressed="false">Command Palette</button>
+    </div>
     <label>Scenario
       <select id="scenario">
         <option value="normal">Normal</option>
@@ -377,7 +394,7 @@
     </div>
   </section>
 
-  <p class="hint">Click a Dock band to open its page · click ▶/⏸ on Pomodoro to start/pause · right-click a band for its menu · click selects a row, double-click or Enter runs it · Esc goes back</p>
+  <p class="hint">Dock panel / Command Palette switches where pages open · click a Dock band to open its page · click ▶/⏸ on Pomodoro to start/pause · right-click a band for its menu · click selects a row, double-click or Enter runs it · Esc goes back</p>
 </main>
 
 <div class="menu" id="menu" role="menu" hidden></div>
@@ -900,7 +917,8 @@ const state = {
       { label: "Mon", sessions: 3 },
     ],
   },
-  stack: ["home"],
+  host: "flyout", // "flyout" = panel opened from a Dock band, "palette" = Command Palette window
+  stack: ["football"],
   filter: "",
   sel: 0,
 };
@@ -1236,6 +1254,12 @@ function resolveAiDock(ai) {
   };
 }
 
+// Rows without a card of their own show the nearest one, so the panel keeps its width while you move through the list
+function keepDetailsOpen(items) {
+  const nearest = items.find(it => it.details);
+  if (nearest) items.forEach(it => { it.details = it.details || nearest.details; });
+}
+
 const isCoffeeDue = () => !state.today.coffeeDone && state.clock >= state.today.coffeeTime;
 function todayStats() {
   const total = state.today.items.length + 1;
@@ -1437,7 +1461,7 @@ const PAGES = {
     const peakHour = formatPeakHour(s.hourly), peakDay = formatPeakDay(s.daily, s.monthAbbr);
     const avg = Math.floor(s.totalMonth / Math.max(1, s.curDay));
     // Details charts are rendered with isDarkTheme: true in NetworkUsagePage.cs, in both themes
-    const small = { dark: true, w: 320, h: 185 };
+    const small = { dark: true, w: 446, h: 220 };
     const charts = {
       today: { title: "Today Hourly", subtitle: `SINCE 00:00  |  PEAK: ${peakHour.toUpperCase()}`, buckets: s.hourly, active: s.curHour, ...small },
       month: { title: `${s.monthLabel} Daily`, subtitle: `PEAK: ${peakDay.toUpperCase()}  |  AVG: ${formatBytes(avg)}/DAY`, buckets: s.daily, active: s.curDay - 1, ...small },
@@ -1476,7 +1500,7 @@ const PAGES = {
     });
     items.push({ icon: "", title: "Refresh Network Usage", subtitle: `Last updated at ${s.updatedAt}`, details: todayDetails, cmd: refresh("Refresh Now") });
     items.push({ icon: "", title: "Open Windows Data Usage Settings", subtitle: "View per-app usage breakdown in Windows Settings", details: monthDetails, cmd: uri("Open Windows Data Usage", "ms-settings:datausage") });
-    return { kind: "list", name: "Network Usage", title: "Network Data Usage (Today & This Month)", icon: logo("network"), placeholder: "Filter network adapters...", showDetails: true, charts, items };
+    return { kind: "list", name: "Network Usage", title: "Network Usage", icon: logo("network"), placeholder: "Filter network adapters...", showDetails: true, charts, items };
   },
 
   networkDashboard() {
@@ -1564,16 +1588,19 @@ const PAGES = {
         ],
       };
     }
-    const matchItem = (m, section) => {
+    const matchDetails = m => {
       const key = "match-" + m.id;
       charts[key] = { kind: "match", match: m };
       const cd = m.state === "pre" ? formatCountdown(m.kickoff, nowDate()) : "";
       const extra = m.state === "in" ? `**Live:** ${m.minute}'  \n` : m.state === "post" ? "**Full time**  \n" : (cd ? `**Starts in:** ${cd}  \n` : "");
+      return { title: leagueName(m.league), body: `![Match](chart:${key})\n\n${extra}**Kickoff:** ${longDate(m.kickoff)}, ${String(m.kickoff.getHours()).padStart(2, "0")}:${String(m.kickoff.getMinutes()).padStart(2, "0")} (your time)` };
+    };
+    const matchItem = (m, section) => {
       return {
         section, icon: crestIcon(myTeamIn(m)), title: matchTitle(m),
         subtitle: m.state === "pre" ? leagueName(m.league) : `${leagueName(m.league)}  •  ${m.state === "in" ? "Kicked off " + matchWhen(m).replace("Today ", "") : matchWhen(m)}`,
         tags: matchTags(m),
-        details: { title: leagueName(m.league), body: `![Match](chart:${key})\n\n${extra}**Kickoff:** ${longDate(m.kickoff)}, ${String(m.kickoff.getHours()).padStart(2, "0")}:${String(m.kickoff.getMinutes()).padStart(2, "0")} (your time)` },
+        details: matchDetails(m),
         cmd: uri("Open Match on ESPN", "https://www.espn.com/soccer/match/"),
         more: [{ icon: "\uE72C", name: "Refresh Scores", run: () => toast("Scores refreshed") }],
       };
@@ -1590,6 +1617,7 @@ const PAGES = {
       items.push({
         section: "My teams", icon: crestIcon(id), title: t.name,
         subtitle: n ? `${leagueName(t.league)}  •  next: ${matchWhen(n)} vs ${FOOTBALL_TEAMS[n.home === id ? n.away : n.home].short}` : leagueName(t.league),
+        details: n ? matchDetails(n) : null,
         cmd: uri("Open Team on ESPN", "https://www.espn.com/soccer/team/"),
         more: [{ icon: "\uE74D", name: "Remove Team", run: () => { state.football.teams = state.football.teams.filter(x => x !== id); toast(`Removed ${t.name}`); } }],
       });
@@ -1597,6 +1625,7 @@ const PAGES = {
     items.push({ section: "My teams", icon: "\uE710", title: "Add Team...", subtitle: "Champions League, European leagues, MLS and Saudi Pro League", cmd: { name: "Add Team", ...go("footballAdd") } });
     items.push({ section: "About", icon: "\uE72C", title: "Refresh Scores", subtitle: "Last checked at 14:09", cmd: { name: "Refresh Now", run: () => toast("Scores refreshed") } });
     items.push(source);
+    keepDetailsOpen(items);
     return { kind: "list", name: "Football", title: "Football", icon: "\uE734", placeholder: "Filter matches and teams...", showDetails: true, charts, items };
   },
 
@@ -1654,12 +1683,16 @@ const PAGES = {
       };
     }
 
+    // Same text in both sections (BuildDetails in AnimePage.cs)
+    const detailsBody = (a, key, cd) => `![${a.title}](chart:${key})\n\n` + (a.nextEp && a.airAt
+      ? `**Next Episode:** ${a.totalEps ? `Episode ${a.nextEp} of ${a.totalEps}` : `Episode ${a.nextEp} (Ongoing)`}  \n**Starts in:** ${cd || "Starting soon"}  \n**Airs:** ${longDate(a.airAt)}, ${pad2(a.airAt.getHours())}:${pad2(a.airAt.getMinutes())} (your time)`
+      : "**Status:** Release date TBA");
+
     for (const a of upcoming) {
       const key = "anime-" + a.id;
       const cd = formatCountdown(a.airAt, now);
       const when = formatWhenDate(a.airAt);
       charts[key] = { kind: "anime", anime: a, cd, when };
-      const epProgress = a.totalEps ? `Episode ${a.nextEp} of ${a.totalEps}` : `Episode ${a.nextEp} (Ongoing)`;
       items.push({
         section: "Airing soon",
         icon: animeIcon(a.id),
@@ -1668,7 +1701,7 @@ const PAGES = {
         tags: cd ? [when, { text: cd, tone: "accent" }] : [when],
         details: {
           title: a.title,
-          body: `![${a.title}](chart:${key})\n\n**Next Episode:** ${epProgress}  \n**Starts in:** ${cd || "Starting soon"}  \n**Airs:** ${longDate(a.airAt)}, ${pad2(a.airAt.getHours())}:${pad2(a.airAt.getMinutes())} (your time)`,
+          body: detailsBody(a, key, cd),
         },
         cmd: uri("Open on AniList", a.url),
         more: [
@@ -1696,7 +1729,7 @@ const PAGES = {
         tags: a.nextEp ? [`Ep ${a.nextEp}`] : ["TBA"],
         details: {
           title: a.title,
-          body: `![${a.title}](chart:${key})\n\n${a.nextEp && a.airAt ? `**Next Episode:** Episode ${a.nextEp}  \n**Airs:** ${longDate(a.airAt)}, ${pad2(a.airAt.getHours())}:${pad2(a.airAt.getMinutes())} (your time)` : "**Status:** Release date TBA"}`,
+          body: detailsBody(a, key, cd),
         },
         cmd: uri("Open on AniList", a.url),
         more: [
@@ -1707,6 +1740,7 @@ const PAGES = {
     items.push({ section: "My anime", icon: "\uE710", title: "Add Anime...", subtitle: "Search AniList for airing and upcoming anime", cmd: { name: "Add Anime", ...go("animeAdd") } });
     items.push({ section: "About", icon: "\uE72C", title: "Refresh Schedule", subtitle: "Last checked at 14:09", cmd: { name: "Refresh Now", run: () => toast("Anime schedule refreshed") } });
     items.push(source);
+    keepDetailsOpen(items);
     return { kind: "list", name: "Anime", title: "Anime", icon: "\uE8B2", placeholder: "Filter anime and episodes...", showDetails: true, charts, items };
   },
 
@@ -1759,6 +1793,9 @@ const PAGES = {
         { icon: "\uE76C", name: "Next Week", run: () => move(1) },
         ...calendarMore(today),
       ],
+      // Dock panel only: the page column is fixed at 498 px, so the details pane (480 px) makes the panel wider
+      details: state.host === "flyout" ? { title: "", body: "![Month](chart:calendar-month)" } : null,
+      charts: { "calendar-month": { kind: "month", cal: { weekStart, mid, today } } },
       content: [
         { cal: { weekStart, mid, today } },
         {
@@ -1896,11 +1933,14 @@ const PAGES = {
     return {
       kind: "list",
       name: "Prayer Times",
-      title: `Prayer Times  •  ${p.region.city} (${p.region.tz})  •  ${p.method.short}`,
+      title: `Prayer Times  •  ${p.region.city}`,
       icon: "",
       placeholder: "Filter settings...",
       headerCard: p,
-      items,
+      // Dock panel only: today's times beside the dial (page-level details in C#, the same for every row)
+      showDetails: state.host === "flyout",
+      charts: { "prayer-times": { kind: "prayerTimes", prayer: p } },
+      items: items.map(it => ({ ...it, details: { title: "", body: "![Today's Times](chart:prayer-times)" } })),
     };
   },
 
@@ -1948,7 +1988,7 @@ const PAGES = {
     const win = state.aiWindow || "5h";
     const winLabel = win === "week" ? "Weekly" : "5h";
     const charts = {
-      "ai-compare": { kind: "aiCompare", ai, win, dark: true, w: 300, h: 175 },
+      "ai-compare": { kind: "aiCompare", ai, win, dark: true, w: 446, h: 245 },
     };
     const dockDetailBody = dock.mode === "auto"
       ? `**Mode:** ${AI_DOCK_AUTO_LABEL}  \n**Showing:** ${dock.band.title}  •  ${dock.band.subtitle}\n\nAutomatically tracks whichever signed-in provider and window (5-hour or weekly) is closest to its limit.\n\nPress **Enter** to pin a specific provider to the Dock.`
@@ -2003,7 +2043,7 @@ const PAGES = {
         continue;
       }
       const key = "ai-" + p.id;
-      charts[key] = { kind: "aiBars", provider: p, dark: true, w: 300, h: 175 };
+      charts[key] = { kind: "aiBars", provider: p, dark: true, w: 446, h: 175 };
       const isPinned = state.aiDock === p.id;
       const showOnDockCmd = {
         icon: "\uE718",
@@ -2199,6 +2239,14 @@ const PAGES = {
         ? [{ text: "Coffee Time", tone: "warn" }, hhmm(t.coffeeTime)]
         : [hhmm(t.coffeeTime)];
 
+    // Same progress card for every row; it redraws as items are checked off
+    const left = [...(t.coffeeDone ? [] : ["Coffee"]), ...t.items.filter(x => !x.done).map(x => x.title)];
+    const progress = {
+      title: "Today's Progress",
+      body: `![Today's Progress](chart:today-progress)\n\n${left.length ? `**Still to do:** ${left.slice(0, 4).join(", ")}${left.length > 4 ? ` +${left.length - 4} more` : ""}` : "**All done for today**"}  \n_Resets at 00:00_`,
+    };
+    const charts = { "today-progress": { kind: "today", today: t, due, stats: todayStats(), date: nowDate() } };
+
     const items = [
       {
         section: "Daily Habits",
@@ -2279,7 +2327,9 @@ const PAGES = {
       title: "Today — Daily Checklist",
       icon: "\uE9D5",
       placeholder: "Filter items or type a new task to quick-add...",
-      items,
+      showDetails: true,
+      charts,
+      items: items.map(it => ({ ...it, details: progress })),
       dynamicItems(raw) {
         const trimmed = raw.trim();
         if (!trimmed) return [];
@@ -2291,6 +2341,7 @@ const PAGES = {
           title: `Add “${trimmed}”`,
           subtitle: "Add as a daily item (resets every day at 00:00)",
           tags: [{ text: "Quick Add", tone: "accent" }],
+          details: progress,
           cmd: {
             name: "Add Item",
             run: () => {
@@ -2979,7 +3030,9 @@ function drawNetLiveChart(cv, spec) {
    Prayer Schedule Card renderer: radial bar dial matching NetworkChartRenderer
    ===================================================================== */
 function drawPrayerScheduleCard(cv, p) {
-  const w = 820, h = 218;
+  // Narrow layout for the Dock panel's 474 px page column, wide layout for the Command Palette window
+  const narrow = state.host === "flyout";
+  const w = narrow ? 474 : 820, h = narrow ? 240 : 218;
   const P = PALETTES.dark; // Matches NetworkUsagePage chart palette (#1C2028 + cyan #38BDF8 + violet #A78BFA)
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   cv.width = Math.round(w * dpr);
@@ -3034,11 +3087,11 @@ function drawPrayerScheduleCard(cv, p) {
   }
 
   // Subtle background grid lines + horizon baseline
-  const cx = w / 2, baseY = 198;
+  const cx = w / 2, baseY = h - 20;
   c.strokeStyle = rgb(P.grid);
   c.lineWidth = 1;
   c.setLineDash([3, 3]);
-  for (const gy of [96, 148]) {
+  for (const gy of narrow ? [116, 168] : [96, 148]) {
     c.beginPath(); c.moveTo(padL, gy + 0.5); c.lineTo(w - padR, gy + 0.5); c.stroke();
   }
   c.setLineDash([]);
@@ -3067,7 +3120,7 @@ function drawPrayerScheduleCard(cv, p) {
   const targetMilestoneIdx = p.milestones.findIndex(m => m.name === p.cardPrayerName);
   const targetK = targetMilestoneIdx >= 0 ? milestoneIndices[targetMilestoneIdx] : -1;
 
-  const rIn = 108, rOut = 122, rPtrIn = 103, rPtrOut = 136;
+  const [rIn, rOut, rPtrIn, rPtrOut] = narrow ? [92, 106, 87, 118] : [108, 122, 103, 136];
 
   // Ambient cyan/violet glow inside the active semicircle
   const innerGlow = c.createRadialGradient(cx, baseY - 36, 10, cx, baseY - 20, rOut);
@@ -3176,16 +3229,16 @@ function drawPrayerScheduleCard(cv, p) {
   // 5. Center hero countdown inside the barred semicircle
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.font = '700 25px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+  c.font = (narrow ? "700 22px" : "700 25px") + ' "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
   c.fillStyle = rgb(P.text1);
-  c.fillText(p.cardPrayerName, cx, baseY - 76);
+  c.fillText(p.cardPrayerName, cx, baseY - (narrow ? 62 : 76));
 
   const pillText = p.cardLabel === "Prayer Time"
     ? `NOW  •  ${hhmm(p.now)}`
     : `TIME LEFT  •  ${Math.floor(p.until / 60)}H ${pad2(p.until % 60)}M`;
   c.font = FONT1;
-  const pillW = Math.max(150, c.measureText(pillText).width + 24), pillH = 23;
-  const pillX = cx - pillW / 2, pillY = baseY - 52;
+  const pillW = Math.max(narrow ? 136 : 150, c.measureText(pillText).width + (narrow ? 22 : 24)), pillH = narrow ? 21 : 23;
+  const pillX = cx - pillW / 2, pillY = baseY - (narrow ? 44 : 52);
   c.beginPath();
   c.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
   c.fillStyle = "rgba(56, 189, 248, 0.12)";
@@ -3201,7 +3254,7 @@ function drawPrayerScheduleCard(cv, p) {
   const nextSub = p.cardLabel === "Prayer Time"
     ? "PRAYER TIME REACHED"
     : `STARTS AT ${hhmm(p.next.t)}${p.tomorrow ? " (TOMORROW)" : ""}`;
-  c.fillText(nextSub, cx, baseY - 15);
+  c.fillText(nextSub, cx, baseY - (narrow ? 11 : 15));
 
   c.restore();
 }
@@ -3209,12 +3262,12 @@ function drawPrayerScheduleCard(cv, p) {
 /* =====================================================================
    AI Usage Limits card renderer (details pane PNG in C#)
    ===================================================================== */
-// Command Palette scales ImageContent down to fit, but a Markdown image in a details pane is shown at
-// its natural size and clipped, so details-pane charts are drawn full size here and the pane clips them.
+// Cards are saved as 2x PNG files and linked with Command Palette's "--x-cmdpal-fit=fit" hint, so a card always
+// fills its column (never clipped) and stays sharp up to twice its drawn width.
 function sizeChartCanvas(cv, w) {
   if (cv.closest && cv.closest(".details")) {
-    cv.style.width = w + "px";
-    cv.style.maxWidth = "none";
+    cv.style.width = "100%";
+    cv.style.maxWidth = (w * 2) + "px";
   } else {
     cv.style.maxWidth = w + "px";
   }
@@ -3404,69 +3457,82 @@ function drawCrest(c, id, cx, cy, r) {
   c.font = `800 ${t.abbr.length > 3 ? 7 : 8.5}px "Segoe UI", system-ui, sans-serif`;
   c.fillText(t.abbr, cx, cy + 0.5);
 }
+/* Long club names use the first size at which they fit on two lines (NameSizes in C#) */
+function fitName(c, text, maxW, font) {
+  let lines = [];
+  for (const size of [14, 12, 11]) {
+    c.font = `700 ${size}px ${font}`;
+    lines = wrapLines(c, text, maxW);
+    if (lines.every(l => c.measureText(l).width <= maxW)) break;
+  }
+  return lines;
+}
 function wrapLines(c, text, maxW) {
   const words = text.split(" ");
   const lines = [""];
   for (const w of words) {
     const tryLine = lines[lines.length - 1] ? lines[lines.length - 1] + " " + w : w;
     if (c.measureText(tryLine).width <= maxW || !lines[lines.length - 1]) lines[lines.length - 1] = tryLine;
-    else lines.push(w);
+    else if (lines.length < 2) lines.push(w);
+    else lines[lines.length - 1] = tryLine; // third line would not fit: keep it on the second
   }
-  return lines.slice(0, 2);
+  return lines;
 }
 function drawMatchCard(cv, spec) {
   const m = spec.match;
-  const w = 320, h = 76;
+  const w = 446, h = 96;
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-  cv.style.width = w + "px"; cv.style.maxWidth = "none";
+  sizeChartCanvas(cv, w);
   const c = cv.getContext("2d");
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
   c.beginPath(); c.roundRect(0, 0, w, h, 10); c.fillStyle = "#3b3b3b"; c.fill();
   const cy = h / 2;
+  const midX = 236;
+  let homeNameWidth = 104;
 
   // Status pill: live minute (mint) or FT (grey); nothing before kickoff
   if (m.state !== "pre") {
     const label = m.state === "in" ? `${m.minute}'` : "FT";
     c.font = `700 10px ${FONT}`;
     const pw = Math.max(26, c.measureText(label).width + 14);
-    c.beginPath(); c.roundRect(10, cy - 10, pw, 20, 10);
+    homeNameWidth = Math.min(homeNameWidth, midX - 76 - (14 + pw + 8)); // "90'+5'" needs a wider pill
+    c.beginPath(); c.roundRect(14, cy - 10, pw, 20, 10);
     c.fillStyle = m.state === "in" ? "#5ef2c2" : "#5a5a5a"; c.fill();
     c.fillStyle = m.state === "in" ? "#0b2a20" : "#ffffff"; c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(label, 10 + pw / 2, cy + 0.5);
+    c.fillText(label, 14 + pw / 2, cy + 0.5);
   }
 
   // Centre: kickoff time or score
-  const midX = 172;
   c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#ffffff";
   if (m.state === "pre") {
     const hh = m.kickoff.getHours(), mm = String(m.kickoff.getMinutes()).padStart(2, "0");
-    c.font = `700 15px ${FONT}`; c.fillText(`${String(hh).padStart(2, "0")}:${mm}`, midX, cy);
+    c.font = `700 19px ${FONT}`; c.fillText(`${String(hh).padStart(2, "0")}:${mm}`, midX, cy);
   } else {
-    c.font = `700 17px ${FONT}`; c.fillText(`${m.hs} - ${m.as}`, midX, cy);
+    c.font = `700 22px ${FONT}`; c.fillText(`${m.hs} - ${m.as}`, midX, cy);
   }
 
   // Crests either side of the centre, names outside them (wrapping to two lines like long club names)
-  drawCrest(c, m.home, midX - 40, cy, 11);
-  drawCrest(c, m.away, midX + 40, cy, 11);
-  c.font = `700 12.5px ${FONT}`; c.fillStyle = "#ffffff"; c.textBaseline = "middle";
-  const homeLines = wrapLines(c, FOOTBALL_TEAMS[m.home].short, 78);
-  const awayLines = wrapLines(c, FOOTBALL_TEAMS[m.away].short, 84);
+  drawCrest(c, m.home, midX - 52, cy, 15);
+  drawCrest(c, m.away, midX + 52, cy, 15);
+  c.fillStyle = "#ffffff"; c.textBaseline = "middle";
   c.textAlign = "right";
-  homeLines.forEach((l, i) => c.fillText(l, midX - 58, cy + (i - (homeLines.length - 1) / 2) * 15));
+  const homeLines = fitName(c, FOOTBALL_TEAMS[m.home].short, homeNameWidth, FONT);
+  homeLines.forEach((l, i) => c.fillText(l, midX - 76, cy + (i - (homeLines.length - 1) / 2) * 17));
   c.textAlign = "left";
-  awayLines.forEach((l, i) => c.fillText(l, midX + 58, cy + (i - (awayLines.length - 1) / 2) * 15));
+  const awayLines = fitName(c, FOOTBALL_TEAMS[m.away].short, 120, FONT);
+  awayLines.forEach((l, i) => c.fillText(l, midX + 76, cy + (i - (awayLines.length - 1) / 2) * 17));
 }
 
 /* Anime episode card for the details pane: port of AnimeCardRenderer.RenderEpisodePng */
 function drawAnimeCard(cv, spec) {
   const a = spec.anime;
-  const w = 320, h = 114;
+  const w = 446, h = 134;
   const P = PALETTES.dark;
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-  cv.style.width = w + "px"; cv.style.maxWidth = "none";
+  sizeChartCanvas(cv, w);
   const c = cv.getContext("2d");
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
@@ -3476,7 +3542,7 @@ function drawAnimeCard(cv, spec) {
   c.strokeStyle = rgb(P.cardBorder); c.lineWidth = 1; c.stroke();
 
   // Left poster tile (stand-in for AniList cover art cached in C#)
-  const px = 14, py = 14, pw = 60, ph = 86;
+  const px = 14, py = 14, pw = 74, ph = 106;
   const grad = c.createLinearGradient(px, py, px + pw, py + ph);
   grad.addColorStop(0, a.bg);
   grad.addColorStop(1, "#111827");
@@ -3507,20 +3573,20 @@ function drawAnimeCard(cv, spec) {
 
   // Title (up to 2 lines)
   c.textAlign = "left"; c.textBaseline = "top";
-  c.font = `700 14px ${FONT}`; c.fillStyle = rgb(P.text1);
+  c.font = `700 16px ${FONT}`; c.fillStyle = rgb(P.text1);
   const lines = wrapLines(c, a.title, rw);
-  lines.forEach((l, i) => c.fillText(l, rx, 31 + i * 17));
+  lines.forEach((l, i) => c.fillText(l, rx, 35 + i * 20));
 
-  // Airing countdown + local time
-  const infoY = lines.length > 1 ? 70 : 58;
+  // Local air time (the live countdown stays in the text below, so the card only changes when the episode does)
+  const infoY = lines.length > 1 ? 80 : 62;
   c.font = FONT1;
   if (spec.when) {
-    const cdText = spec.cd ? `IN ${spec.cd.toUpperCase()}` : "STARTING SOON";
+    const whenText = spec.when.toUpperCase();
     c.fillStyle = rgb(P.downHi);
-    c.fillText(cdText, rx, infoY);
-    const cdW = c.measureText(cdText).width;
+    c.fillText(whenText, rx, infoY);
+    const whenW = c.measureText(whenText).width;
     c.fillStyle = rgb(P.text2);
-    c.fillText(`  •  ${spec.when.toUpperCase()}`, rx + cdW, infoY);
+    c.fillText(`  •  ${a.format.toUpperCase()}`, rx + whenW, infoY);
   } else {
     c.fillStyle = rgb(P.text2);
     c.fillText("RELEASE DATE TBA", rx, infoY);
@@ -3544,11 +3610,159 @@ function drawAnimeCard(cv, spec) {
   c.textAlign = "left";
 }
 
+/* Today card for the details pane: checklist bar, one segment per glass of water, and coffee status */
+function drawTodayCard(cv, spec) {
+  const w = 446, h = 176;
+  const P = PALETTES.dark, t = spec.today;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  sizeChartCanvas(cv, w);
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.textBaseline = "top";
+  const OK = "rgb(52, 211, 153)", WARN = "rgb(251, 191, 36)";
+  const box = (x, y, bw, bh, r, col) => { c.beginPath(); c.roundRect(x, y, bw, bh, r); c.fillStyle = col; c.fill(); };
+
+  c.beginPath(); c.roundRect(0.5, 0.5, w - 1, h - 1, 12);
+  c.fillStyle = rgb(P.cardBg); c.fill(); c.strokeStyle = rgb(P.cardBorder); c.lineWidth = 1; c.stroke();
+
+  const padL = 18, padR = 18, barW = w - padL - padR;
+  c.font = FONT2; c.fillStyle = rgb(P.text1); c.textAlign = "left";
+  c.fillText("DAILY CHECKLIST", padL, 14);
+  c.font = FONT1; c.fillStyle = rgb(P.text2);
+  c.fillText(`${WEEKDAYS_SHORT[spec.date.getDay()]}, ${MONTHS[spec.date.getMonth()].slice(0, 3)} ${spec.date.getDate()}`.toUpperCase(), padL, 34);
+
+  const row = (label, value, y, valueCol) => {
+    c.font = FONT1; c.textAlign = "left"; c.fillStyle = rgb(P.text1); c.fillText(label, padL, y);
+    c.textAlign = "right"; c.fillStyle = valueCol || rgb(P.text1); c.fillText(value, w - padR, y);
+    c.textAlign = "left";
+  };
+
+  const { done, total } = spec.stats;
+  const allDone = done >= total;
+  row("DONE", `${done} OF ${total}`, 60, allDone ? OK : null);
+  box(padL, 75, barW, 11, 5.5, rgb(P.trackElapsed));
+  if (done > 0) box(padL, 75, Math.max(11, Math.round(barW * done / total)), 11, 5.5, allDone ? OK : rgb(P.down));
+
+  const goalMet = t.water >= t.waterGoal;
+  row("WATER", goalMet ? `${t.water} OF ${t.waterGoal}  GOAL MET` : `${t.water} OF ${t.waterGoal} GLASSES`, 104, goalMet ? OK : null);
+  const waterCol = goalMet ? OK : rgb(P.up);
+  if (t.waterGoal <= 16) {
+    const gap = 5, segW = (barW - gap * (t.waterGoal - 1)) / t.waterGoal;
+    for (let i = 0; i < t.waterGoal; i++) box(padL + i * (segW + gap), 119, segW, 11, 4, i < t.water ? waterCol : rgb(P.trackElapsed));
+  } else {
+    box(padL, 119, barW, 11, 5.5, rgb(P.trackElapsed));
+    if (t.water > 0) box(padL, 119, Math.max(11, Math.round(barW * Math.min(1, t.water / t.waterGoal))), 11, 5.5, waterCol);
+  }
+
+  row("COFFEE", t.coffeeDone ? "DONE" : spec.due ? `DUE SINCE ${hhmm(t.coffeeTime)}` : `AT ${hhmm(t.coffeeTime)}`, 148, t.coffeeDone ? OK : spec.due ? WARN : null);
+}
+
+/* Prayer: today's times as a list, for the second half of the Dock panel. Same colours as the dial. */
+function drawPrayerTimesCard(cv, p) {
+  const rowH = 40, top = 58;
+  const w = 446, h = top + p.entries.length * rowH + 12;
+  const P = PALETTES.dark;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  sizeChartCanvas(cv, w);
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+  const GRAY = "rgb(118, 131, 150)";
+
+  c.beginPath(); c.roundRect(0.5, 0.5, w - 1, h - 1, 12);
+  c.fillStyle = rgb(P.cardBg); c.fill(); c.strokeStyle = rgb(P.cardBorder); c.lineWidth = 1; c.stroke();
+
+  const padL = 18, padR = 18, d = nowDate();
+  c.textBaseline = "top"; c.textAlign = "left";
+  c.font = FONT2; c.fillStyle = rgb(P.text1); c.fillText("TODAY'S TIMES", padL, 14);
+  c.font = FONT1; c.fillStyle = rgb(P.text2);
+  c.fillText(`${WEEKDAYS_SHORT[d.getDay()]}, ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`.toUpperCase(), padL, 34);
+
+  const reached = p.cardLabel === "Prayer Time";
+  const left = `${p.until >= 60 ? `${Math.floor(p.until / 60)}H ` : ""}${p.until % 60}M`;
+  p.entries.forEach((e, i) => {
+    const y = top + i * rowH, mid = y + rowH / 2;
+    const target = e.name === p.cardPrayerName;
+    const passed = !target && e.isPassed;
+    if (target) {
+      c.beginPath(); c.roundRect(10, y + 2, w - 20, rowH - 4, 9);
+      c.fillStyle = "rgba(56, 189, 248, 0.14)"; c.fill();
+      c.strokeStyle = "rgba(56, 189, 248, 0.55)"; c.lineWidth = 1; c.stroke();
+    } else if (i > 0 && p.entries[i - 1].name !== p.cardPrayerName) {
+      c.strokeStyle = rgb(P.grid); c.lineWidth = 1;
+      c.beginPath(); c.moveTo(padL, y + 0.5); c.lineTo(w - padR, y + 0.5); c.stroke();
+    }
+    c.beginPath(); c.arc(padL + 6, mid, 4, 0, Math.PI * 2);
+    c.fillStyle = target ? rgb(P.down) : passed ? "rgb(100, 116, 139)" : rgb(P.up); c.fill();
+
+    c.textBaseline = "middle"; c.textAlign = "left";
+    c.font = `${target ? 700 : 600} 15px ${FONT}`;
+    c.fillStyle = target ? rgb(P.downHi) : passed ? GRAY : rgb(P.text1);
+    c.fillText(e.name, padL + 22, mid + 0.5);
+    c.textAlign = "right"; c.font = `700 17px ${FONT}`;
+    c.fillText(hhmm(e.t), w - padR, mid + 0.5);
+    const status = target ? (reached ? "NOW" : p.tomorrow ? `TOMORROW  •  IN ${left}` : `IN ${left}`) : passed ? "PASSED" : "";
+    c.font = FONT1; c.fillText(status, w - padR - 62, mid + 0.5);
+  });
+  c.textAlign = "left";
+}
+
+/* Calendar: the whole month of the main calendar, for the second half of the Dock panel.
+   The week shown on the first card is marked, and today has the same pill. */
+function drawMonthCard(cv, cal) {
+  const w = 446, h = 330, padX = 14;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  sizeChartCanvas(cv, w);
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+  const main = state.calendar.main;
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#40508a"); g.addColorStop(1, "#28336a");
+  c.beginPath(); c.roundRect(0, 0, w, h, 16); c.fillStyle = g; c.fill();
+
+  const add = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const first = add(cal.mid, 1 - datePartsIn(main, cal.mid).day);
+  const month = datePartsIn(main, first).month;
+  const gridStart = add(first, -((first.getDay() + 6) % 7)); // Monday first in the preview
+  let rows = 0;
+  while (rows < 6 && (rows === 0 || datePartsIn(main, add(gridStart, rows * 7)).month === month)) rows++;
+
+  const colW = (w - padX * 2) / 7, top = 50, rowH = (h - top - 14) / rows;
+  c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = `600 12px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.5)";
+  ["M", "T", "W", "T", "F", "S", "S"].forEach((l, i) => c.fillText(l, padX + colW * (i + 0.5), 30));
+
+  for (let r = 0; r < rows; r++) {
+    const start = add(gridStart, r * 7), cy = top + rowH * (r + 0.5);
+    if (same(start, cal.weekStart)) {
+      c.beginPath(); c.roundRect(padX, cy - 19, w - padX * 2, 38, 19); c.fillStyle = "rgba(255,255,255,0.09)"; c.fill();
+    }
+    for (let i = 0; i < 7; i++) {
+      const d = add(start, i), part = datePartsIn(main, d), cx = padX + colW * (i + 0.5);
+      if (part.month !== month) continue; // days of the neighbouring months stay empty
+      const isToday = same(d, cal.today);
+      if (isToday) { c.beginPath(); c.roundRect(cx - 21, cy - 19, 42, 38, 19); c.fillStyle = "#6c7bff"; c.fill(); }
+      c.font = `${isToday ? 700 : 500} 17px ${FONT}`; c.fillStyle = "#ffffff";
+      c.fillText(String(part.day), cx, cy + 0.5);
+    }
+  }
+}
+
 /* Calendar card: port of CalendarRenderer.RenderWeekPng. Blue gradient, month carousel, one week with a
    pill on today, and the two other calendars at the bottom. Year, months and dates follow the main
    calendar chosen in Calendar Settings. The year starts at x = 20, the same left edge as the buttons. */
 function drawCalendarCard(cv, cal) {
-  const w = 800, h = 244, L = 24; // wide card, scaled to the page width like CalendarRenderer
+  // The Dock panel's page column is 474 px, so it gets its own narrow layout; the Command Palette window keeps the wide one
+  const narrow = state.host === "flyout";
+  const D = narrow
+    ? { w: 474, h: 240, L: 20, yearPx: 16, yearY: 30, gap: 28, baseY: 84, curPx: 30, nextPx: 26, dotY: 35, pillW: 46, pillH: 76, pillY: 100, letterY: 124, dayPx: 21, dayY: 160 }
+    : { w: 800, h: 244, L: 24, yearPx: 18, yearY: 34, gap: 40, baseY: 100, curPx: 38, nextPx: 32, dotY: 44, pillW: 52, pillH: 86, pillY: 118, letterY: 146, dayPx: 23, dayY: 188 };
+  const { w, h, L } = D;
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   cv.style.width = "100%"; cv.style.maxWidth = (w * 2) + "px"; cv.style.height = "auto";
@@ -3566,19 +3780,19 @@ function drawCalendarCard(cv, cal) {
   // Year, top left (lines up with the buttons below)
   const midParts = datePartsIn(main, cal.mid);
   c.textBaseline = "alphabetic"; c.textAlign = "left";
-  c.font = `600 18px ${FONT}`; c.fillStyle = "#ffffff";
-  c.fillText(String(midParts.year), L, 34);
+  c.font = `600 ${D.yearPx}px ${FONT}`; c.fillStyle = "#ffffff";
+  c.fillText(String(midParts.year), L, D.yearY);
 
   // Month carousel: current month in front, the next ones faded and cut off at the right edge
   const names = monthNamesFor(main);
   const name = i => names[((i % 12) + 12) % 12];
   const m = midParts.month - 1;
-  const curX = L, gap = 40, baseY = 100; // leaves a clear gap under the year
-  c.font = `700 38px ${FONT}`;
+  const curX = L, gap = D.gap, baseY = D.baseY; // leaves a clear gap under the year
+  c.font = `700 ${D.curPx}px ${FONT}`;
   const curW = c.measureText(name(m)).width;
   c.fillStyle = "#ffffff"; c.fillText(name(m), curX, baseY);
-  c.beginPath(); c.arc(curX + curW / 2, baseY - 44, 2.5, 0, Math.PI * 2); c.fill();
-  c.font = `700 32px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.22)";
+  c.beginPath(); c.arc(curX + curW / 2, baseY - D.dotY, 2.5, 0, Math.PI * 2); c.fill();
+  c.font = `700 ${D.nextPx}px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.22)";
   let x = curX + curW + gap;
   for (let k = 1; k <= 4 && x < w; k++) {
     c.fillText(name(m + k), x, baseY);
@@ -3596,28 +3810,40 @@ function drawCalendarCard(cv, cal) {
     const cx = L + colW * i + colW / 2;
     const isToday = d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
     if (isToday) {
-      c.beginPath(); c.roundRect(cx - 26, 118, 52, 86, 26); c.fillStyle = "#6c7bff"; c.fill();
+      c.beginPath(); c.roundRect(cx - D.pillW / 2, D.pillY, D.pillW, D.pillH, D.pillW / 2); c.fillStyle = "#6c7bff"; c.fill();
     }
     c.font = `600 13px ${FONT}`; c.fillStyle = isToday ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.5)";
-    c.fillText(letters[i], cx, 146);
-    c.font = `${isToday ? 700 : 500} 23px ${FONT}`;
+    c.fillText(letters[i], cx, D.letterY);
+    c.font = `${isToday ? 700 : 500} ${D.dayPx}px ${FONT}`;
     c.fillStyle = p.month - 1 === m || isToday ? "#ffffff" : "rgba(255,255,255,0.45)";
-    c.fillText(String(p.day), cx, 188);
+    c.fillText(String(p.day), cx, D.dayY);
   }
 
   // Footer: today in the two other calendars
   const others = ["gregorian", "persian", "qamari"].filter(k => k !== main);
   c.strokeStyle = "rgba(255,255,255,0.12)"; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(L, 214.5); c.lineTo(w - L, 214.5); c.stroke();
-  const label = k => k.toUpperCase();
-  c.font = `600 11px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.45)";
-  c.textAlign = "left"; c.fillText(label(others[0]), L, 235);
-  const leftLabelW = c.measureText(label(others[0])).width;
-  c.textAlign = "right"; c.fillText(label(others[1]), w - L, 235);
-  const rightLabelW = c.measureText(label(others[1])).width;
-  c.font = `600 14px ${FONT}`; c.fillStyle = "#ffffff";
-  c.textAlign = "left"; c.fillText(formatIn(others[0], t), L + leftLabelW + 10, 235);
-  c.textAlign = "right"; c.fillText(formatIn(others[1], t), w - L - rightLabelW - 10, 235);
+  if (narrow) {
+    // Label above its date, so two long dates still fit side by side
+    c.beginPath(); c.moveTo(L, 188.5); c.lineTo(w - L, 188.5); c.stroke();
+    const foot = (k, x, align) => {
+      c.textAlign = align;
+      c.font = `600 10px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.5)"; c.fillText(k.toUpperCase(), x, 206);
+      c.font = `600 14px ${FONT}`; c.fillStyle = "#ffffff"; c.fillText(formatIn(k, t), x, 225);
+    };
+    foot(others[0], L, "left");
+    foot(others[1], w - L, "right");
+  } else {
+    c.beginPath(); c.moveTo(L, 214.5); c.lineTo(w - L, 214.5); c.stroke();
+    const label = k => k.toUpperCase();
+    c.font = `600 11px ${FONT}`; c.fillStyle = "rgba(255,255,255,0.45)";
+    c.textAlign = "left"; c.fillText(label(others[0]), L, 235);
+    const leftLabelW = c.measureText(label(others[0])).width;
+    c.textAlign = "right"; c.fillText(label(others[1]), w - L, 235);
+    const rightLabelW = c.measureText(label(others[1])).width;
+    c.font = `600 14px ${FONT}`; c.fillStyle = "#ffffff";
+    c.textAlign = "left"; c.fillText(formatIn(others[0], t), L + leftLabelW + 10, 235);
+    c.textAlign = "right"; c.fillText(formatIn(others[1], t), w - L - rightLabelW - 10, 235);
+  }
   c.restore();
 }
 
@@ -3810,7 +4036,16 @@ let visibleItems = [];   // filtered list items
 
 function currentPage() { return PAGES[state.stack[state.stack.length - 1]](); }
 
+// A Dock panel starts at the band's own page; the Command Palette window always has Home underneath
+function syncHost() {
+  const pages = state.stack.filter(id => id !== "home");
+  state.stack = state.host === "flyout" ? (pages.length ? pages : ["football"]) : ["home", ...pages];
+  $("palette").classList.toggle("flyout", state.host === "flyout");
+  document.querySelectorAll("[data-host-btn]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hostBtn === state.host)));
+}
+
 function render() {
+  syncHost();
   current = currentPage();
   renderDock();
   renderTop();
@@ -3953,13 +4188,13 @@ function renderTop() {
   const top = $("palTop");
   const root = state.stack.length === 1;
   top.innerHTML = root
-    ? `<span class="lead ic">\uE721</span>`
+    ? `<span class="lead ic">${state.host === "flyout" ? iconHtml(current.icon) : "\uE721"}</span>`
     : `<button class="lead ic" id="backBtn" title="Back (Esc)"></button>`;
   const input = document.createElement("input");
   input.id = "search";
   input.autocomplete = "off";
   input.spellcheck = false;
-  if (current.kind === "content") { input.disabled = true; input.placeholder = current.title; }
+  if (current.kind === "content") { input.disabled = true; input.placeholder = state.host === "flyout" ? "" : current.title; }
   else { input.placeholder = current.placeholder; input.value = state.filter; }
   input.addEventListener("input", () => { state.filter = input.value; state.sel = 0; renderBody(); renderBar(); });
   top.appendChild(input);
@@ -4028,6 +4263,13 @@ function renderBody() {
       }
     }
     body.appendChild(wrap);
+    if (current.details) {
+      const det = document.createElement("div");
+      det.className = "details";
+      det.id = "details";
+      body.appendChild(det);
+      fillDetails(det, current.details);
+    }
     visibleItems = [];
     const firstInp = wrap.querySelector(".form-input");
     if (firstInp) firstInp.focus({ preventScroll: true });
@@ -4041,7 +4283,7 @@ function renderBody() {
   state.sel = Math.min(state.sel, Math.max(0, visibleItems.length - 1));
 
   const list = document.createElement("div");
-  list.className = "list" + (current.showDetails ? " with-details" : "");
+  list.className = "list" + (current.showDetails ? " with-details" : "") + (current.headerCard ? " stacked" : "");
   list.setAttribute("role", "listbox");
   if (current.headerCard && !q) {
     const cardWrap = document.createElement("div");
@@ -4063,7 +4305,7 @@ function renderBody() {
   if (visibleItems.length === 0) list.insertAdjacentHTML("beforeend", `<div class="empty">No results</div>`);
   let lastSection = "";
   visibleItems.forEach((it, i) => {
-    if (it.section && it.section !== lastSection) {
+    if (it.section && it.section !== lastSection && (state.host !== "flyout" || current.headerCard)) {
       lastSection = it.section;
       const hdr = document.createElement("div");
       hdr.className = "sec-hdr";
@@ -4109,11 +4351,22 @@ function selectRow(i) {
   const det = $("details");
   if (det) {
     const it = visibleItems[i];
-    det.innerHTML = it && it.details ? `<h2>${esc(it.details.title)}</h2>` + md(it.details.body) : "";
+    fillDetails(det, it && it.details);
+  }
+  renderBar();
+}
+
+function fillDetails(det, details) {
+  det.hidden = !details;
+  det.innerHTML = details ? (details.title ? `<h2>${esc(details.title)}</h2>` : "") + md(details.body) : "";
+  if (details) {
     det.querySelectorAll("canvas[data-chart]").forEach(cv => {
       const spec = current.charts[cv.dataset.chart];
       if (spec) {
         if (spec.kind === "match") drawMatchCard(cv, spec);
+        else if (spec.kind === "today") drawTodayCard(cv, spec);
+        else if (spec.kind === "month") drawMonthCard(cv, spec.cal);
+        else if (spec.kind === "prayerTimes") drawPrayerTimesCard(cv, spec.prayer);
         else if (spec.kind === "anime") drawAnimeCard(cv, spec);
         else if (spec.kind === "aiBars") drawAiUsageCard(cv, spec);
         else if (spec.kind === "aiCompare") drawAiCompareCard(cv, spec);
@@ -4126,7 +4379,6 @@ function selectRow(i) {
       }
     });
   }
-  renderBar();
 }
 
 function renderBar() {
@@ -4275,6 +4527,11 @@ function setTheme(t) {
   render();
 }
 document.querySelectorAll("[data-theme-btn]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeBtn)));
+document.querySelectorAll("[data-host-btn]").forEach(b => b.addEventListener("click", () => {
+  hideMenu();
+  state.host = b.dataset.hostBtn; state.filter = ""; state.sel = 0;
+  render();
+}));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "auto") render(); });
 
 $("scenario").addEventListener("change", e => {

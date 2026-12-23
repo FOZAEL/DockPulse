@@ -1,88 +1,104 @@
 using System;
-using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text.Json;
-using System.Threading.Tasks;
 using DockPulse.Commands;
+using DockPulse.Helpers;
 using DockPulse.Services;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
-using Windows.Storage.Streams;
 
 namespace DockPulse.Pages;
 
-internal sealed partial class PrayerTimesPage : ContentPage, IDisposable
+internal sealed partial class PrayerTimesPage : ContentPage
 {
     private readonly PrayerTimesService _service;
     private readonly PrayerRegionPickerPage _regionPickerPage;
     private readonly PrayerMethodPickerPage _methodPickerPage;
     private readonly object _stateLock = new();
 
-    private IContent[] _cachedContent;
-    private List<InMemoryRandomAccessStream> _activeStreams = [];
-    private List<InMemoryRandomAccessStream> _retiringStreams = [];
+    private readonly bool _inDock;
+    private readonly Details? _todaysTimes; // right side of the Dock panel
+    private PrayerScheduleSnapshot? _snapshot;
+    private IContent[]? _content; // built when the page is shown, so the dial isn't drawn while nobody looks
+    private string? _shown;
 
     public Action? OnManualRefresh { get; set; }
 
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
     public PrayerTimesPage(
         PrayerTimesService service,
         PrayerRegionPickerPage regionPickerPage,
-        PrayerMethodPickerPage methodPickerPage)
+        PrayerMethodPickerPage methodPickerPage,
+        bool inDock)
     {
         _service = service;
         _regionPickerPage = regionPickerPage;
         _methodPickerPage = methodPickerPage;
+        _inDock = inDock;
 
-        var initial = _service.GetCurrentSchedule();
-
-        Id = "com.dockpulse.page.prayer";
+        Id = inDock ? "com.dockpulse.page.prayer.dock" : "com.dockpulse.page.prayer";
         Name = "Prayer Times";
-        Title = FormatFooterTitle(initial);
         Icon = new IconInfo("\uE708");
 
-        byte[] initialPng = PrayerChartRenderer.RenderScheduleCardPng(initial);
-        string initialDataUri = $"data:image/png;base64,{Convert.ToBase64String(initialPng)}";
-        _cachedContent = BuildContentArray(new MarkdownContent($"![Prayer Schedule]({initialDataUri})"), initial);
-        Commands = BuildFooterCommands(initial);
+        if (inDock)
+        {
+            // The Dock panel's page column has a fixed width; a details pane beside it makes the panel wider
+            Details = _todaysTimes = DockPulseHelpers.CreateDetails(string.Empty, string.Empty, inDock);
+        }
 
-        _ = UpdateSnapshotAsync(initial);
+        UpdateSnapshot(_service.GetCurrentSchedule());
     }
 
     public override IContent[] GetContent()
     {
         lock (_stateLock)
         {
-            return _cachedContent;
+            return _content ??= BuildContent(_snapshot!);
         }
     }
 
-    public async Task UpdateSnapshotAsync(PrayerScheduleSnapshot snapshot)
+    /// <summary>Called every 30 seconds by the Dock band, and after every settings change.</summary>
+    public void UpdateSnapshot(PrayerScheduleSnapshot snapshot)
     {
-        byte[] cardPng = PrayerChartRenderer.RenderScheduleCardPng(snapshot);
-        var (cardStream, cardIcon) = await CreatePngIconDataAsync(cardPng).ConfigureAwait(false);
-
-        var scheduleCard = new ImageContent(new IconInfo(cardIcon, cardIcon))
-        {
-            MaxWidth = PrayerChartRenderer.DefaultWidth,
-            MaxHeight = PrayerChartRenderer.DefaultHeight,
-        };
-
-        IContent[] nextContent = BuildContentArray(scheduleCard, snapshot);
-
-        List<InMemoryRandomAccessStream> toDispose;
+        string version = DrawnState(snapshot);
+        string shown = $"{version}|{snapshot.Method.ShortName}|{snapshot.AsrSchool}|{snapshot.NotificationsEnabled}";
         lock (_stateLock)
         {
-            toDispose = _retiringStreams;
-            _retiringStreams = _activeStreams;
-            _activeStreams = [cardStream];
-            _cachedContent = nextContent;
+            if (shown == _shown)
+            {
+                return; // same minute, same settings: nothing on the page would change
+            }
+
+            _shown = shown;
+            _snapshot = snapshot;
+            _content = null;
         }
 
-        DisposeStreams(toDispose);
+        if (_todaysTimes is not null)
+        {
+            _todaysTimes.Body = CardImageStore.Shared.Markdown(
+                "Today's Times", "prayer-times", () => PrayerTimesCardRenderer.RenderPng(snapshot), version);
+        }
 
         Title = FormatFooterTitle(snapshot);
         Commands = BuildFooterCommands(snapshot);
-        RaiseItemsChanged(nextContent.Length);
+        RaiseItemsChanged();
     }
+
+    /// <summary>Everything the two cards show; they are drawn again only when this changes.</summary>
+    private static string DrawnState(PrayerScheduleSnapshot snapshot) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{snapshot.RegionNow:yyyyMMddHHmm}|{snapshot.Region.DisplayName}|{snapshot.UtcOffsetLabel}|{snapshot.CardPrayerName}|{snapshot.NextPrayerTime:HHmm}|{string.Join(',', snapshot.TodayEntries.Select(e => $"{e.Name}{e.Time:HHmm}"))}");
+
+    private IContent[] BuildContent(PrayerScheduleSnapshot snapshot) =>
+        BuildContentArray(
+            new MarkdownContent(CardImageStore.Shared.Markdown(
+                "Prayer Schedule",
+                _inDock ? "prayer-dial-dock" : "prayer-dial",
+                () => PrayerChartRenderer.RenderScheduleCardPng(snapshot, narrow: _inDock),
+                DrawnState(snapshot))),
+            snapshot);
 
     private IContent[] BuildContentArray(IContent scheduleVisual, PrayerScheduleSnapshot snapshot)
     {
@@ -157,7 +173,7 @@ internal sealed partial class PrayerTimesPage : ContentPage, IDisposable
     }
 
     private static string FormatFooterTitle(PrayerScheduleSnapshot snapshot) =>
-        $"Prayer Times  •  {snapshot.Region.City} ({snapshot.UtcOffsetLabel})  •  {snapshot.Method.ShortName}";
+        $"Prayer Times  •  {snapshot.Region.City}";
 
     private void TriggerRefresh()
     {
@@ -167,53 +183,7 @@ internal sealed partial class PrayerTimesPage : ContentPage, IDisposable
             return;
         }
 
-        _ = UpdateSnapshotAsync(_service.GetCurrentSchedule());
-    }
-
-    private static async Task<(InMemoryRandomAccessStream Stream, IconData IconData)> CreatePngIconDataAsync(byte[] pngBytes)
-    {
-        var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(pngBytes);
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
-
-        stream.Seek(0);
-        return (stream, new IconData(RandomAccessStreamReference.CreateFromStream(stream)));
-    }
-
-    private static void DisposeStreams(List<InMemoryRandomAccessStream> streams)
-    {
-        foreach (var stream in streams)
-        {
-            try
-            {
-                stream.Dispose();
-            }
-            catch
-            {
-                // Ignore disposal errors
-            }
-        }
-    }
-
-    public void Dispose()
-    {
-        List<InMemoryRandomAccessStream> active;
-        List<InMemoryRandomAccessStream> retiring;
-        lock (_stateLock)
-        {
-            active = _activeStreams;
-            retiring = _retiringStreams;
-            _activeStreams = [];
-            _retiringStreams = [];
-        }
-
-        DisposeStreams(active);
-        DisposeStreams(retiring);
+        UpdateSnapshot(_service.GetCurrentSchedule());
     }
 }
 

@@ -11,19 +11,19 @@ namespace DockPulse.Services;
 /// </summary>
 internal static class AnimeCardRenderer
 {
-    public const int Width = 320;
-    public const int Height = 114;
+    private const int Width = 446;
+    private const int Height = 134;
 
     public static byte[] RenderEpisodePng(AnimeEntry anime, AiLogos.LogoBitmap? cover)
     {
-        var c = new GdiCanvas(Width, Height, scale: 1);
+        var c = new GdiCanvas(Width, Height);
 
         // Card background (#1C2028) & border (#343B4A) matching NetworkChartRenderer dark palette
         c.FillCard(12, 28, 32, 40);
         c.StrokeRoundRect(0.5f, 0.5f, Width - 1, Height - 1, 12, 1f, 52, 59, 74, 1f);
 
-        // Left poster tile (60x86): real cover art if cached, otherwise accent tile with monogram
-        const float px = 14, py = 14, pw = 60, ph = 86;
+        // Left poster tile (74x106): real cover art if cached, otherwise accent tile with monogram
+        const float px = 14, py = 14, pw = 74, ph = 106;
         if (cover is { } bmp)
         {
             c.DrawImageRoundedCover(bmp.Rgba, bmp.Width, bmp.Height, px, py, pw, ph, 7);
@@ -38,7 +38,7 @@ internal static class AnimeCardRenderer
             c.DrawTextCentered(anime.Format.ToUpperInvariant(), px + (pw / 2f), (int)(py + ph - 9), 9, 600, 255, 255, 255, 0.78f);
         }
 
-        const int rx = 88;
+        const int rx = 102;
         const int rw = Width - rx - 14;
 
         // Top-left micro-label + top-right EP pill
@@ -55,14 +55,14 @@ internal static class AnimeCardRenderer
         c.DrawTextCentered(badge, badgeX + (badgeW / 2f), 25, 10, 700, 125, 211, 252, 1f);
 
         // Anime title (wrapped up to 2 lines)
-        var lines = Wrap(c, anime.Title, rw, sizePx: 14, weight: 700);
+        var lines = Wrap(c, anime.Title, rw, sizePx: 16, weight: 700);
         for (int i = 0; i < lines.Count; i++)
         {
-            c.DrawText(lines[i], rx, 45 + (i * 17), 14, 700, 241, 245, 249, 1f);
+            c.DrawText(lines[i], rx, 50 + (i * 20), 16, 700, 241, 245, 249, 1f);
         }
 
         // Local air date/time (live countdown stays in Markdown text below so this card caches cleanly)
-        int infoBaseline = lines.Count > 1 ? 81 : 69;
+        int infoBaseline = lines.Count > 1 ? 89 : 71;
         if (anime.NextAirLocal is { } air)
         {
             string whenText = FootballPage.FormatWhen(air).ToUpperInvariant();
@@ -81,7 +81,7 @@ internal static class AnimeCardRenderer
         }
 
         // Bottom episode progress bar + label
-        const int barY = Height - 20;
+        const int barY = Height - 22;
         const int barH = 6;
         c.FillRoundRect(rx, barY, rw, barH, 3, 36, 41, 52, 1f);
 

@@ -12,6 +12,7 @@ internal sealed partial class PrayerTimesDockBandItem : ListItem, IDisposable
 {
     private readonly PrayerTimesService _service;
     private readonly PrayerTimesPage _page;
+    private readonly PrayerTimesPage _windowPage;
     private readonly PrayerRegionPickerPage _regionPickerPage;
     private readonly PrayerMethodPickerPage _methodPickerPage;
     private readonly Timer _timer;
@@ -19,12 +20,14 @@ internal sealed partial class PrayerTimesDockBandItem : ListItem, IDisposable
     public PrayerTimesDockBandItem(
         PrayerTimesService service,
         PrayerTimesPage page,
+        PrayerTimesPage windowPage,
         PrayerRegionPickerPage regionPickerPage,
         PrayerMethodPickerPage methodPickerPage)
         : base(page)
     {
         _service = service;
         _page = page;
+        _windowPage = windowPage;
         _regionPickerPage = regionPickerPage;
         _methodPickerPage = methodPickerPage;
 
@@ -45,7 +48,8 @@ internal sealed partial class PrayerTimesDockBandItem : ListItem, IDisposable
         {
             var snapshot = _service.GetCurrentSchedule();
             _service.CheckAndSendNotification(snapshot);
-            _ = _page.UpdateSnapshotAsync(snapshot);
+            _page.UpdateSnapshot(snapshot);
+            _windowPage.UpdateSnapshot(snapshot);
 
             Title = snapshot.FormatCountdownShort();
             Subtitle = snapshot.FormatDockSubtitle();
@@ -85,6 +89,5 @@ internal sealed partial class PrayerTimesDockBandItem : ListItem, IDisposable
     {
         _service.ConfigurationChanged -= Refresh;
         _timer.Dispose();
-        _page.Dispose();
     }
 }

@@ -12,6 +12,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
     private readonly AiUsageService _service;
     private readonly AiDockSettings _dockSettings;
     private readonly AiUsagePage _page;
+    private readonly AiUsagePage _windowPage;
     private readonly AiDockPickerPage _pickerPage;
     private readonly Timer _timer;
     private readonly object _snapshotLock = new();
@@ -24,12 +25,14 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
         AiUsageService service,
         AiDockSettings dockSettings,
         AiUsagePage page,
+        AiUsagePage windowPage,
         AiDockPickerPage pickerPage)
         : base(page)
     {
         _service = service;
         _dockSettings = dockSettings;
         _page = page;
+        _windowPage = windowPage;
         _pickerPage = pickerPage;
         _timer = new Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
 
@@ -121,6 +124,7 @@ internal sealed partial class AiUsageDockBandItem : ListItem, IDisposable
             }
 
             _page.UpdateSnapshot(snapshot);
+            _windowPage.UpdateSnapshot(snapshot);
             _pickerPage.UpdateSnapshot(snapshot);
             ApplyDockDisplay(snapshot);
         }

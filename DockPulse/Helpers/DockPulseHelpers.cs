@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.Storage.Streams;
 
@@ -146,6 +147,38 @@ internal static class DockPulseHelpers
         catch
         {
             // Ignore toast errors if host is unavailable
+        }
+    }
+
+    /// <summary>
+    /// Details pane content. In the Dock panel the page column has a fixed width, so a large pane is what makes the
+    /// panel wide; in the Command Palette window a large pane would squeeze the list, so there it takes half.
+    /// </summary>
+    public static Details CreateDetails(string title, string body, bool inDock) => new()
+    {
+        Title = title,
+        Body = body,
+        Size = inDock ? ContentSize.Large : ContentSize.Medium,
+    };
+
+    /// <summary>
+    /// Gives rows without details of their own the nearest ones, so the panel keeps its width while the user
+    /// moves through the list.
+    /// </summary>
+    public static void KeepDetailsOpen(IReadOnlyList<IListItem> items)
+    {
+        IDetails? nearest = null;
+        foreach (var item in items)
+        {
+            nearest ??= item.Details;
+        }
+
+        foreach (var item in items)
+        {
+            if (item is ListItem { Details: null } row)
+            {
+                row.Details = nearest;
+            }
         }
     }
 

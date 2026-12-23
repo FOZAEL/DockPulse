@@ -14,21 +14,26 @@ internal sealed partial class TodayPage : DynamicListPage
     private readonly TodayService _service;
     private readonly TodayAddItemPage _addPage;
     private readonly TodaySettingsPage _settingsPage;
+    private readonly bool _inDock;
 
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
     public TodayPage(
         TodayService service,
         TodayAddItemPage addPage,
-        TodaySettingsPage settingsPage)
+        TodaySettingsPage settingsPage,
+        bool inDock)
     {
         _service = service;
         _addPage = addPage;
         _settingsPage = settingsPage;
+        _inDock = inDock;
 
-        Id = "com.dockpulse.page.today";
+        Id = inDock ? "com.dockpulse.page.today.dock" : "com.dockpulse.page.today";
         Name = "Today";
         Title = "Today — Daily Checklist";
         Icon = new IconInfo("\uE9D5");
         PlaceholderText = "Filter items or type a new task to quick-add...";
+        ShowDetails = true;
 
         _service.StateChanged += () => RaiseItemsChanged();
     }
@@ -251,6 +256,32 @@ internal sealed partial class TodayPage : DynamicListPage
             });
         }
 
+        // Every row shows the same progress card; it redraws as items are checked off
+        var progress = BuildDetails(snap);
+        foreach (var item in result.OfType<ListItem>())
+        {
+            item.Details = progress;
+        }
+
         return [.. result];
+    }
+
+    private Details BuildDetails(TodaySnapshot snap)
+    {
+        const int maxNames = 4;
+        string version = $"{snap.Date:yyyyMMdd}|{snap.DoneCount}/{snap.TotalCount}|{snap.Water}/{snap.WaterGoal}|{snap.CoffeeTimeMinutes}|{snap.CoffeeDone}|{snap.IsCoffeeDue}";
+        string card = CardImageStore.Shared.Markdown("Today's Progress", "today", () => TodayCardRenderer.RenderPng(snap), version);
+
+        var left = snap.Items.Where(x => !x.Done).Select(x => x.Title).ToList();
+        if (!snap.CoffeeDone)
+        {
+            left.Insert(0, "Coffee");
+        }
+
+        string more = left.Count > maxNames ? $" +{left.Count - maxNames} more" : string.Empty;
+        string status = left.Count > 0
+            ? $"**Still to do:** {string.Join(", ", left.Take(maxNames))}{more}"
+            : "**All done for today**";
+        return DockPulseHelpers.CreateDetails("Today's Progress", $"{card}\n\n{status}  \n_Resets at 00:00_", _inDock);
     }
 }

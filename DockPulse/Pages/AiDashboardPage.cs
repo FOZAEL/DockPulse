@@ -61,13 +61,11 @@ internal sealed partial class AiDashboardPage : ContentPage, IDisposable
 
         var initial = _service.GetUsageSnapshot(allowCliFetch: false);
         var nowUtc = DateTimeOffset.UtcNow;
-        string initialUri = AiUsageChartRenderer.RenderCompareCardDataUri(
-            initial,
-            weekly,
-            nowUtc,
-            AiUsageChartRenderer.CompareDashboardWidth,
-            AiUsageChartRenderer.CompareDashboardHeight);
-        _cachedContent = BuildContentArray(new MarkdownContent($"![Compare Providers]({initialUri})"), initial, weekly, nowUtc);
+        string initialCard = CardImageStore.Shared.Markdown(
+            "Compare Providers",
+            "ai-dashboard",
+            () => AiUsageChartRenderer.RenderCompareCardPng(initial, weekly, nowUtc));
+        _cachedContent = BuildContentArray(new MarkdownContent(initialCard), initial, weekly, nowUtc);
 
         _service.Updated += RequestRefresh;
         _dockSettings.CompareWindowChanged += RequestRefresh;

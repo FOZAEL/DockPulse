@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -15,13 +14,15 @@ internal sealed partial class AnimePage : ListPage, IDisposable
 {
     private readonly AnimeService _service;
     private readonly AnimeAddPage _addPage;
-    private readonly ConcurrentDictionary<string, string> _cardCache = new();
+    private readonly bool _inDock;
 
-    public AnimePage(AnimeService service, AnimeAddPage addPage)
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
+    public AnimePage(AnimeService service, AnimeAddPage addPage, bool inDock)
     {
         _service = service;
         _addPage = addPage;
-        Id = "com.dockpulse.page.anime";
+        _inDock = inDock;
+        Id = inDock ? "com.dockpulse.page.anime.dock" : "com.dockpulse.page.anime";
         Name = "Anime";
         Title = "Anime";
         Icon = new IconInfo("\uE8B2");
@@ -119,6 +120,7 @@ internal sealed partial class AnimePage : ListPage, IDisposable
                 Subtitle = sub,
                 Icon = CoverIcon(_service, anime),
                 Tags = [tag],
+                Details = BuildDetails(anime, now),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand(
@@ -152,6 +154,7 @@ internal sealed partial class AnimePage : ListPage, IDisposable
         });
 
         items.Add(SourceItem());
+        DockPulseHelpers.KeepDetailsOpen(items);
         return [.. items];
     }
 
@@ -197,7 +200,6 @@ internal sealed partial class AnimePage : ListPage, IDisposable
 
     private Details BuildDetails(AnimeEntry anime, DateTime now)
     {
-        string cardUri = CardUri(anime);
         string meta;
         if (anime.NextEpisode is { } ep && anime.NextAirLocal is { } air)
         {
@@ -221,22 +223,21 @@ internal sealed partial class AnimePage : ListPage, IDisposable
             meta = "**Status:** Release date TBA";
         }
 
-        return new Details
-        {
-            Title = anime.Title,
-            Body = $"![{anime.Title}]({cardUri})\n\n{meta}",
-        };
+        return DockPulseHelpers.CreateDetails(anime.Title, $"{CardMarkdown(anime)}\n\n{meta}", _inDock);
     }
 
-    private string CardUri(AnimeEntry anime)
+    private string CardMarkdown(AnimeEntry anime)
     {
         var cover = _service.GetCoverBitmap(anime.Id, anime.CoverUrl);
         string airKey = anime.NextAirLocal is { } air
             ? $"{air:yyyyMMddHHmm}"
             : string.Empty;
-        string key = $"{anime.Id}|{anime.NextEpisode}|{anime.TotalEpisodes}|{anime.Status}|{airKey}|{DateTime.Today:yyyyMMdd}|{cover is not null}";
-        return _cardCache.GetOrAdd(key, _ =>
-            $"data:image/png;base64,{Convert.ToBase64String(AnimeCardRenderer.RenderEpisodePng(anime, cover))}");
+        string version = $"{anime.NextEpisode}|{anime.TotalEpisodes}|{anime.Status}|{airKey}|{DateTime.Today:yyyyMMdd}|{cover is not null}";
+        return CardImageStore.Shared.Markdown(
+            anime.Title,
+            string.Create(CultureInfo.InvariantCulture, $"anime-{anime.Id}"),
+            () => AnimeCardRenderer.RenderEpisodePng(anime, cover),
+            version);
     }
 
     internal static IconInfo CoverIcon(AnimeService service, AnimeEntry anime) =>

@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace DockPulse.Services;
 
 /// <summary>
-/// RGBA drawing surface for the PNG cards (Calendar, Football). Shapes use anti-aliased signed distances,
+/// RGBA drawing surface for the PNG cards (Calendar, Football, Anime, Today, prayer times). Shapes use anti-aliased signed distances,
 /// text uses Windows' Segoe UI through GDI, drawn at 2x by default for sharp results.
 /// Coordinates passed in are 1x units.
 /// </summary>
@@ -207,6 +207,33 @@ internal sealed class GdiCanvas
             }
         }
     }
+
+    /// <summary>Small uppercase label in the bitmap font of the dark cards; <paramref name="topY"/> is its top edge.</summary>
+    public void DrawPixelText(string text, int x, int topY, int size, (byte R, byte G, byte B) color)
+    {
+        int dot = size * Scale;
+        foreach (char ch in text)
+        {
+            if (PixelFont.Rows(ch) is { } rows)
+            {
+                for (int gy = 0; gy < PixelFont.GlyphHeight * dot; gy++)
+                {
+                    for (int gx = 0; gx < PixelFont.GlyphWidth * dot; gx++)
+                    {
+                        if ((rows[gy / dot] & (1 << (PixelFont.GlyphWidth - 1 - (gx / dot)))) != 0)
+                        {
+                            Blend((x * Scale) + gx, (topY * Scale) + gy, color.R, color.G, color.B, 1f);
+                        }
+                    }
+                }
+            }
+
+            x += PixelFont.Advance * size;
+        }
+    }
+
+    public void DrawPixelTextRight(string text, int rightX, int topY, int size, (byte R, byte G, byte B) color) =>
+        DrawPixelText(text, rightX - PixelFont.Measure(text, size), topY, size, color);
 
     private void Blend(int px, int py, byte cr, byte cg, byte cb, float a)
     {

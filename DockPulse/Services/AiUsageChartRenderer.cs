@@ -11,8 +11,10 @@ public static class AiUsageChartRenderer
     // The card is a Markdown image in the list's details pane, which shows images at their natural size and
     // clips anything wider (about 345 px at Command Palette's default size). 300 px still fits the longest
     // line ("ANTIGRAVITY CLI • CLAUDE AND GPT MODELS", ~233 px at 6 px per character) inside the padding.
-    public const int DefaultWidth = 300;
-    public const int DefaultHeight = 175;
+    /// <summary>Cards in the details pane: as wide as the Dock panel's right side.</summary>
+    public const int DetailsWidth = 446;
+    public const int ProviderDetailsHeight = 175;
+    public const int CompareDetailsHeight = 245;
     public const int CompareDashboardWidth = 480;
     public const int CompareDashboardHeight = 245;
 
@@ -32,23 +34,14 @@ public static class AiUsageChartRenderer
     private static readonly Rgba DangerOutline = new(244, 63, 94, 140);
     private static readonly Rgba DangerText = new(251, 113, 133);
 
-    public static string RenderProviderCardDataUri(
-        AiProviderUsage provider,
-        DateTimeOffset nowUtc,
-        int width = DefaultWidth,
-        int height = DefaultHeight)
-    {
-        byte[] png = RenderProviderCardPng(provider, nowUtc, width, height);
-        return $"data:image/png;base64,{Convert.ToBase64String(png)}";
-    }
-
     public static byte[] RenderProviderCardPng(
         AiProviderUsage provider,
         DateTimeOffset nowUtc,
-        int width = DefaultWidth,
-        int height = DefaultHeight)
+        int width = DetailsWidth,
+        int height = ProviderDetailsHeight,
+        int scale = 1)
     {
-        var canvas = new PixelCanvas(width, height);
+        var canvas = new PixelCanvas(width, height, scale);
         canvas.FillRoundedRect(0, 0, width, height, 12, CardBg);
         canvas.DrawRoundedRectBorder(0, 0, width, height, 12, CardBorder);
 
@@ -57,7 +50,7 @@ public static class AiUsageChartRenderer
         const int logoSize = 16;
         int barW = width - padL - padR;
 
-        if (AiLogos.TryGetChartLogo(provider.Id, logoSize, out var logo))
+        if (AiLogos.TryGetChartLogo(provider.Id, logoSize * scale, out var logo))
         {
             canvas.BlendImage(logo.Rgba, logo.Width, logo.Height, padL, 13, opacity: 1.0);
         }
@@ -72,24 +65,13 @@ public static class AiUsageChartRenderer
             string msg = provider.UnavailableCardText.ToUpperInvariant();
             int msgW = PixelCanvas.MeasureText(msg, scale: 1);
             canvas.DrawText(msg, Math.Max(padL, (width - msgW) / 2), 95, TextSecondary, scale: 1);
-            return EncodePng(canvas.RgbaBytes, width, height);
+            return EncodePng(canvas.RgbaBytes, canvas.Width, canvas.Height);
         }
 
         DrawWindowRow(canvas, provider.FiveHour, "5-HOUR WINDOW", CyanBar, rowY: 60, padL, width - padR, barW, nowUtc);
         DrawWindowRow(canvas, provider.Weekly, "WEEKLY LIMIT", VioletBar, rowY: 115, padL, width - padR, barW, nowUtc);
 
-        return EncodePng(canvas.RgbaBytes, width, height);
-    }
-
-    public static string RenderCompareCardDataUri(
-        AiUsageSnapshot snapshot,
-        bool weekly,
-        DateTimeOffset nowUtc,
-        int width = DefaultWidth,
-        int height = DefaultHeight)
-    {
-        byte[] png = RenderCompareCardPng(snapshot, weekly, nowUtc, width, height);
-        return $"data:image/png;base64,{Convert.ToBase64String(png)}";
+        return EncodePng(canvas.RgbaBytes, canvas.Width, canvas.Height);
     }
 
     public static byte[] RenderCompareCardPng(
@@ -97,9 +79,10 @@ public static class AiUsageChartRenderer
         bool weekly,
         DateTimeOffset nowUtc,
         int width = CompareDashboardWidth,
-        int height = CompareDashboardHeight)
+        int height = CompareDashboardHeight,
+        int scale = 1)
     {
-        var canvas = new PixelCanvas(width, height);
+        var canvas = new PixelCanvas(width, height, scale);
         canvas.FillRoundedRect(0, 0, width, height, 12, CardBg);
         canvas.DrawRoundedRectBorder(0, 0, width, height, 12, CardBorder);
 
@@ -173,7 +156,7 @@ public static class AiUsageChartRenderer
 
             if (!p.HasData || window is null)
             {
-                if (AiLogos.TryGetChartLogo(p.Id, logoSize, out var dimLogo))
+                if (AiLogos.TryGetChartLogo(p.Id, logoSize * scale, out var dimLogo))
                 {
                     canvas.BlendImage(dimLogo.Rgba, dimLogo.Width, dimLogo.Height, padL, y + logoOffsetY, opacity: 0.55);
                 }
@@ -197,7 +180,7 @@ public static class AiUsageChartRenderer
             Rgba fillCol = pct == 0 ? DangerBar : pct <= 25 ? WarnBar : accentCol;
             Rgba txtCol = pct == 0 ? DangerText : pct <= 25 ? WarnText : TextPrimary;
 
-            if (AiLogos.TryGetChartLogo(p.Id, logoSize, out var logo))
+            if (AiLogos.TryGetChartLogo(p.Id, logoSize * scale, out var logo))
             {
                 canvas.BlendImage(logo.Rgba, logo.Width, logo.Height, padL, y + logoOffsetY, opacity: 1.0);
             }
@@ -237,7 +220,7 @@ public static class AiUsageChartRenderer
             canvas.DrawText(full, rightEdge - fullW, scaleY, TextSecondary, scale: 1);
         }
 
-        return EncodePng(canvas.RgbaBytes, width, height);
+        return EncodePng(canvas.RgbaBytes, canvas.Width, canvas.Height);
     }
 
     private static string FitText(string text, int maxWidthPx)
@@ -414,19 +397,25 @@ public static class AiUsageChartRenderer
         return crc ^ 0xFFFFFFFFU;
     }
 
+    /// <summary>Takes 1x coordinates and draws them at <c>scale</c> pixels per unit.</summary>
     private sealed class PixelCanvas
     {
+        private readonly int _scale;
+
+        /// <summary>Width of the image in pixels.</summary>
         public int Width { get; }
 
+        /// <summary>Height of the image in pixels.</summary>
         public int Height { get; }
 
         public byte[] RgbaBytes { get; }
 
-        public PixelCanvas(int width, int height)
+        public PixelCanvas(int width, int height, int scale)
         {
-            Width = width;
-            Height = height;
-            RgbaBytes = new byte[width * height * 4];
+            _scale = scale;
+            Width = width * scale;
+            Height = height * scale;
+            RgbaBytes = new byte[Width * Height * 4];
         }
 
         private void SetPixel(int x, int y, Rgba c)
@@ -455,8 +444,11 @@ public static class AiUsageChartRenderer
             }
         }
 
+        /// <summary>Draws an image at a 1x position; its size is already in pixels.</summary>
         public void BlendImage(byte[] rgba, int w, int h, int x, int y, double opacity = 1.0)
         {
+            x *= _scale;
+            y *= _scale;
             if (opacity <= 0 || w <= 0 || h <= 0)
             {
                 return;
@@ -501,13 +493,17 @@ public static class AiUsageChartRenderer
             {
                 if (((y - y1) % 6) < 3)
                 {
-                    SetPixel(x, y, color);
+                    FillRect(x, y, 1, 1, color);
                 }
             }
         }
 
         public void FillRect(int x, int y, int w, int h, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
             int xStart = Math.Max(0, x);
             int yStart = Math.Max(0, y);
             int xEnd = Math.Min(Width, x + w);
@@ -529,6 +525,11 @@ public static class AiUsageChartRenderer
                 return;
             }
 
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
             int r = Math.Min(radius, Math.Min(w / 2, h / 2));
             for (int py = 0; py < h; py++)
             {
@@ -544,6 +545,11 @@ public static class AiUsageChartRenderer
 
         public void DrawRoundedRectBorder(int x, int y, int w, int h, int radius, Rgba color)
         {
+            x *= _scale;
+            y *= _scale;
+            w *= _scale;
+            h *= _scale;
+            radius *= _scale;
             int r = Math.Min(radius, Math.Min(w / 2, h / 2));
             for (int py = 0; py < h; py++)
             {
@@ -554,8 +560,9 @@ public static class AiUsageChartRenderer
                         continue;
                     }
 
-                    bool inner = px > 0 && px < w - 1 && py > 0 && py < h - 1 &&
-                                 IsInsideRoundedRect(px - 1, py - 1, w - 2, h - 2, Math.Max(0, r - 1));
+                    int border = _scale;
+                    bool inner = px >= border && px < w - border && py >= border && py < h - border &&
+                                 IsInsideRoundedRect(px - border, py - border, w - (border * 2), h - (border * 2), Math.Max(0, r - border));
                     if (!inner)
                     {
                         SetPixel(x + px, y + py, color);

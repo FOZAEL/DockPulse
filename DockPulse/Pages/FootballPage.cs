@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -15,13 +14,15 @@ internal sealed partial class FootballPage : ListPage, IDisposable
 {
     private readonly FootballService _service;
     private readonly FootballAddTeamPage _addPage;
-    private readonly ConcurrentDictionary<string, string> _cardCache = new();
+    private readonly bool _inDock;
 
-    public FootballPage(FootballService service, FootballAddTeamPage addPage)
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
+    public FootballPage(FootballService service, FootballAddTeamPage addPage, bool inDock)
     {
         _service = service;
         _addPage = addPage;
-        Id = "com.dockpulse.page.football";
+        _inDock = inDock;
+        Id = inDock ? "com.dockpulse.page.football.dock" : "com.dockpulse.page.football";
         Name = "Football";
         Title = "Football";
         Icon = new IconInfo("\uE734");
@@ -107,6 +108,7 @@ internal sealed partial class FootballPage : ListPage, IDisposable
                 Title = team.Name,
                 Subtitle = next is null ? league : $"{league}  •  next: {When(next)} vs {(next.Home.Id == team.Id ? next.Away : next.Home).ShortName}",
                 Icon = CrestIcon(_service, team.Id),
+                Details = next is null ? null : BuildDetails(next),
                 MoreCommands =
                 [
                     new CommandContextItem(new ActionCommand(
@@ -137,6 +139,7 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             Icon = new IconInfo("\uE72C"),
         });
         items.Add(SourceItem());
+        DockPulseHelpers.KeepDetailsOpen(items);
         return [.. items];
     }
 
@@ -150,6 +153,23 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             _ => $"{league}  •  {When(m)}",
         };
 
+        return new ListItem(new OpenUriCommand("Open Match on ESPN", $"https://www.espn.com/soccer/match/_/gameId/{Uri.EscapeDataString(m.Id)}", new IconInfo("\uE774")))
+        {
+            Section = section,
+            Title = MatchTitle(m),
+            Subtitle = subtitle,
+            Icon = CrestIcon(_service, _service.MyTeamIn(m).Id),
+            Tags = MatchTags(m),
+            Details = BuildDetails(m),
+            MoreCommands =
+            [
+                new CommandContextItem(new ActionCommand("Refresh Scores", () => _ = _service.RefreshAsync(), new IconInfo("\uE72C"))),
+            ],
+        };
+    }
+
+    private Details BuildDetails(FootballMatch m)
+    {
         string countdown = m.State == FootballMatchState.Scheduled
             ? FormatCountdown(m.Kickoff, DateTime.Now)
             : string.Empty;
@@ -161,34 +181,23 @@ internal sealed partial class FootballPage : ListPage, IDisposable
             _ => string.IsNullOrEmpty(countdown) ? string.Empty : $"**Starts in:** {countdown}  \n",
         };
 
-        return new ListItem(new OpenUriCommand("Open Match on ESPN", $"https://www.espn.com/soccer/match/_/gameId/{Uri.EscapeDataString(m.Id)}", new IconInfo("\uE774")))
-        {
-            Section = section,
-            Title = MatchTitle(m),
-            Subtitle = subtitle,
-            Icon = CrestIcon(_service, _service.MyTeamIn(m).Id),
-            Tags = MatchTags(m),
-            Details = new Details
-            {
-                Title = league,
-                Body =
-                    $"![Match]({CardUri(m)})\n\n{extra}" +
-                    $"**Kickoff:** {CalendarService.LongDate(m.Kickoff)}, {m.Kickoff.ToString("HH:mm", CultureInfo.InvariantCulture)} (your time)",
-            },
-            MoreCommands =
-            [
-                new CommandContextItem(new ActionCommand("Refresh Scores", () => _ = _service.RefreshAsync(), new IconInfo("\uE72C"))),
-            ],
-        };
+        return DockPulseHelpers.CreateDetails(
+            FootballService.LeagueName(m.League),
+            $"{CardMarkdown(m)}\n\n{extra}" +
+            $"**Kickoff:** {CalendarService.LongDate(m.Kickoff)}, {m.Kickoff.ToString("HH:mm", CultureInfo.InvariantCulture)} (your time)",
+            _inDock);
     }
 
-    private string CardUri(FootballMatch m)
+    private string CardMarkdown(FootballMatch m)
     {
         var home = _service.GetCrestBitmap(m.Home.Id);
         var away = _service.GetCrestBitmap(m.Away.Id);
-        string key = $"{m.Id}|{m.State}|{m.HomeScore}|{m.AwayScore}|{m.StatusDetail}|{m.Kickoff:HHmm}|{home is not null}|{away is not null}";
-        return _cardCache.GetOrAdd(key, _ =>
-            $"data:image/png;base64,{Convert.ToBase64String(FootballCardRenderer.RenderMatchPng(m, home, away))}");
+        string version = $"{m.State}|{m.HomeScore}|{m.AwayScore}|{m.StatusDetail}|{m.Kickoff:HHmm}|{home is not null}|{away is not null}";
+        return CardImageStore.Shared.Markdown(
+            "Match",
+            $"match-{m.Id}",
+            () => FootballCardRenderer.RenderMatchPng(m, home, away),
+            version);
     }
 
     internal static string MatchTitle(FootballMatch m) => m.State == FootballMatchState.Scheduled

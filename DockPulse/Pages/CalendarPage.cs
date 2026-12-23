@@ -10,33 +10,43 @@ using DockPulse.Helpers;
 using DockPulse.Services;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
-using Windows.Storage.Streams;
 
 namespace DockPulse.Pages;
 
-/// <summary>The Calendar card for one week, the week buttons, and today's date in all three calendars.</summary>
+/// <summary>
+/// The Calendar card for one week, the week buttons, and today's date in all three calendars.
+/// The Dock panel also shows the whole month beside it.
+/// </summary>
 internal sealed partial class CalendarPage : ContentPage, IDisposable
 {
     private readonly CalendarService _service;
     private readonly CalendarSettingsPage _settingsPage;
+    private readonly bool _inDock;
+    private readonly Details? _month; // right side of the Dock panel
     private readonly object _stateLock = new();
 
     private int _weekOffset;
     private IContent[] _cachedContent;
-    private List<InMemoryRandomAccessStream> _activeStreams = [];
-    private List<InMemoryRandomAccessStream> _retiringStreams = [];
     private int _refreshQueued;
     private int _isRefreshing;
 
-    public CalendarPage(CalendarService service, CalendarSettingsPage settingsPage)
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
+    public CalendarPage(CalendarService service, CalendarSettingsPage settingsPage, bool inDock)
     {
         _service = service;
         _settingsPage = settingsPage;
+        _inDock = inDock;
 
-        Id = "com.dockpulse.page.calendar";
+        Id = inDock ? "com.dockpulse.page.calendar.dock" : "com.dockpulse.page.calendar";
         Name = "Calendar";
         Title = "Calendar";
         Icon = new IconInfo("\uE787");
+
+        if (inDock)
+        {
+            // The Dock panel's page column has a fixed width; a details pane beside it makes the panel wider
+            Details = _month = DockPulseHelpers.CreateDetails(string.Empty, string.Empty, inDock);
+        }
 
         _cachedContent = [new MarkdownContent(BuildSummary(DateTime.Today))];
         _service.Changed += RequestRefresh;
@@ -69,11 +79,11 @@ internal sealed partial class CalendarPage : ContentPage, IDisposable
         Interlocked.Exchange(ref _refreshQueued, 1);
         if (Interlocked.Exchange(ref _isRefreshing, 1) == 0)
         {
-            _ = ProcessRefreshLoopAsync();
+            _ = Task.Run(ProcessRefreshLoop);
         }
     }
 
-    private async Task ProcessRefreshLoopAsync()
+    private void ProcessRefreshLoop()
     {
         try
         {
@@ -81,7 +91,7 @@ internal sealed partial class CalendarPage : ContentPage, IDisposable
             {
                 try
                 {
-                    await RefreshOnceAsync().ConfigureAwait(false);
+                    RefreshOnce();
                 }
                 catch
                 {
@@ -99,7 +109,7 @@ internal sealed partial class CalendarPage : ContentPage, IDisposable
         }
     }
 
-    private async Task RefreshOnceAsync()
+    private void RefreshOnce()
     {
         int offset;
         lock (_stateLock)
@@ -139,35 +149,55 @@ internal sealed partial class CalendarPage : ContentPage, IDisposable
             CalendarService.ShortLabel(others[1]),
             _service.Format(others[1], today));
 
-        byte[] png = CalendarRenderer.RenderPng(card);
-        var (stream, iconData) = await DockPulseHelpers.CreatePngIconDataAsync(png).ConfigureAwait(false);
-
         IContent[] next =
         [
-            new ImageContent(new IconInfo(iconData, iconData))
-            {
-                // The PNG is drawn at 2x, so allow up to that size: the card then fills the page width
-                MaxWidth = CalendarRenderer.Width * 2,
-                MaxHeight = CalendarRenderer.Height * 2,
-            },
+            new MarkdownContent(CardImageStore.Shared.Markdown(
+                "Calendar",
+                _inDock ? "calendar-week-dock" : "calendar-week",
+                () => CalendarRenderer.RenderPng(card, narrow: _inDock))),
             new CalendarControlsForm(offset == 0, HandleAction),
             new MarkdownContent(BuildSummary(today)),
         ];
 
-        List<InMemoryRandomAccessStream> toDispose;
         lock (_stateLock)
         {
-            toDispose = _retiringStreams;
-            _retiringStreams = _activeStreams;
-            _activeStreams = [stream];
             _cachedContent = next;
         }
 
-        DockPulseHelpers.DisposeStreams(toDispose);
+        if (_month is not null)
+        {
+            var month = BuildMonth(main, weekStart, mid, today);
+            _month.Body = CardImageStore.Shared.Markdown("Month", "calendar-month", () => CalendarRenderer.RenderMonthPng(month));
+        }
 
         Title = $"Calendar  •  {monthName} {midDate.Year}";
         Commands = BuildCommands(today);
         RaiseItemsChanged(next.Length);
+    }
+
+    /// <summary>The month of the main calendar that the shown week belongs to; other months' days stay empty.</summary>
+    private CalendarRenderer.MonthData BuildMonth(CalendarKind main, DateTime weekStart, DateTime mid, DateTime today)
+    {
+        var midDate = _service.DateIn(main, mid);
+        var weeks = new List<CalendarRenderer.MonthWeek>(6);
+        var start = CalendarService.WeekStart(mid.AddDays(1 - midDate.Day));
+        do
+        {
+            var days = new List<CalendarRenderer.MonthDay>(7);
+            for (int i = 0; i < 7; i++)
+            {
+                var d = start.AddDays(i);
+                var inMain = _service.DateIn(main, d);
+                days.Add(new CalendarRenderer.MonthDay(inMain.Month == midDate.Month ? inMain.Day : null, d == today));
+            }
+
+            weeks.Add(new CalendarRenderer.MonthWeek(start == weekStart, days));
+            start = start.AddDays(7);
+        }
+        while (_service.DateIn(main, start).Month == midDate.Month);
+
+        var letters = Enumerable.Range(0, 7).Select(i => weekStart.AddDays(i).DayOfWeek.ToString()[..1]).ToArray();
+        return new CalendarRenderer.MonthData(letters, weeks);
     }
 
     private string BuildSummary(DateTime today)
@@ -227,23 +257,7 @@ internal sealed partial class CalendarPage : ContentPage, IDisposable
         return CommandResult.KeepOpen();
     }
 
-    public void Dispose()
-    {
-        _service.Changed -= RequestRefresh;
-
-        List<InMemoryRandomAccessStream> active;
-        List<InMemoryRandomAccessStream> retiring;
-        lock (_stateLock)
-        {
-            active = _activeStreams;
-            retiring = _retiringStreams;
-            _activeStreams = [];
-            _retiringStreams = [];
-        }
-
-        DockPulseHelpers.DisposeStreams(active);
-        DockPulseHelpers.DisposeStreams(retiring);
-    }
+    public void Dispose() => _service.Changed -= RequestRefresh;
 
     private sealed partial class CalendarControlsForm : FormContent
     {
