@@ -369,6 +369,8 @@
         <option value="prayertime">Prayer time reached (notification)</option>
         <option value="tehran">Tehran / Jafari method</option>
         <option value="low">Low battery + charging</option>
+        <option value="bt_new">Bluetooth: history just started</option>
+        <option value="bt_many">Bluetooth: many devices</option>
         <option value="nodevices">No wireless devices</option>
         <option value="notraffic">No network traffic yet</option>
         <option value="folder_missing">Working folder missing</option>
@@ -575,20 +577,38 @@ function drawAiLogo(ctx, id, x, y, size, color, onLoad) {
    ===================================================================== */
 const MOCK_DATE = { year: 2026, month: 10 /* 0-based: November */, day: 23 };
 
+// Battery history: [hours ago, percent] points, null where the device was off or away; chg = [from, to] hours ago on a charger
+const BT_HISTORY = {
+  mouse: { hist: [[24, 61], [21, 52], [18, 43], [14.7, 33], null, [5.7, 96], [4, 91], [2, 84], [0, 78]] },
+  pods: { hist: [[22, 70], [20.5, 58], null, [17, 52], [16, 44], null, [5.2, 40], [4.2, 100], [3, 96], null, [1.5, 90], [0, 80]], chg: [[5.2, 4.2]] },
+  xbox: { hist: [[19, 88], [17, 80], [15, 72], null, [1.6, 71], [0, 66]] },
+};
 const WIRELESS_SCENARIOS = {
   normal: [
-    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED" },
-    { id: "airpods-pro-3", name: "AirPods Pro 3", kind: "Audio", pct: 85, charging: false, conn: "Apple BLE", detail: "L: 85% • R: 80% • Case: 60%" },
-    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)" },
+    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED", ...BT_HISTORY.mouse },
+    { id: "airpods-pro-3", name: "AirPods Pro 3", kind: "Audio", pct: 80, charging: false, conn: "Apple BLE", detail: "L: 85% • R: 80% • Case: 60%", parts: [["Left", 85, false], ["Right", 80, false], ["Case", 60, false]], ...BT_HISTORY.pods },
+    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)", ...BT_HISTORY.xbox },
   ],
   low: [
-    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 12, charging: false, conn: "Logitech LIGHTSPEED" },
-    { id: "airpods-pro-3", name: "AirPods Pro 3", kind: "Audio", pct: 40, charging: false, conn: "Apple BLE", detail: "L: 40% • R: 38% • Case: 60%⚡" },
-    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 100, charging: true, conn: "XInput (Wired)" },
+    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 12, charging: false, conn: "Logitech LIGHTSPEED", hist: [[24, 88], [18, 66], [14.7, 53], null, [5.7, 38], [3, 26], [0, 12]] },
+    { id: "airpods-pro-3", name: "AirPods Pro 3", kind: "Audio", pct: 38, charging: false, conn: "Apple BLE", detail: "L: 40% • R: 38% • Case: 60%⚡", parts: [["Left", 40, false], ["Right", 38, false], ["Case", 60, true]], hist: [[20, 92], [18, 80], null, [3, 61], [0, 38]] },
+    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 100, charging: true, conn: "XInput (Wired)", hist: [[16, 31], [14.5, 22], null, [5, 22], [2.5, 64], [0.5, 100], [0, 100]], chg: [[5, 0]] },
   ],
   bt_fallback: [
-    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED" },
-    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)" },
+    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED", ...BT_HISTORY.mouse },
+    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)", ...BT_HISTORY.xbox },
+  ],
+  bt_new: [
+    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED", hist: [[0.05, 78], [0, 78]] },
+    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)", hist: [[1.5, 68], [0, 66]] },
+  ],
+  bt_many: [
+    { id: "mouse-pro-x2", name: "PRO X2 SUPERSTRIKE", kind: "Mouse", pct: 78, charging: false, conn: "Logitech LIGHTSPEED", ...BT_HISTORY.mouse },
+    { id: "mouse-mx", name: "MX Master 3S", kind: "Mouse", pct: 35, charging: false, conn: "Logitech Bolt", hist: [[24, 38], [0, 35]] },
+    { id: "keyboard-mx", name: "MX Keys", kind: "Keyboard", pct: 90, charging: false, conn: "Bluetooth LE", hist: [[24, 90], [0, 90]] },
+    { id: "airpods-pro-3", name: "AirPods Pro 3", kind: "Audio", pct: 80, charging: false, conn: "Apple BLE", detail: "L: 85% • R: 80% • Case: 60%", parts: [["Left", 85, false], ["Right", 80, false], ["Case", 60, false]], ...BT_HISTORY.pods },
+    { id: "xbox-ctrl", name: "Xbox Wireless Controller", kind: "Controller", pct: 66, charging: false, conn: "XInput (Wireless)", ...BT_HISTORY.xbox },
+    { id: "speaker", name: "JBL Flip 6", kind: "Unknown", pct: 15, charging: true, conn: "Bluetooth", hist: [[1, 5], [0, 15]], chg: [[1, 0]] },
   ],
   nodevices: [],
 };
@@ -1396,6 +1416,8 @@ const PAGES = {
   wireless() {
     const w = resolveWireless();
     const items = [];
+    const charts = {};
+    const checked = `_Last checked at ${hhmm(state.clock)}_`;
     const unpinCmd = () => {
       state.wireless = { pinnedId: null, pinnedName: null };
       toast("Unpinned • Dock shows lowest battery");
@@ -1424,16 +1446,28 @@ const PAGES = {
     if (w.list.length === 0) {
       items.push({ section: w.pinnedMissing ? "Connected Devices" : "", icon: "", title: "No wireless devices with battery reporting found", subtitle: "Connect a Bluetooth/BLE device, Logitech LIGHTSPEED/Bolt/Unifying device, or Xbox controller", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
     } else {
+      const lowest = w.list[0];
+      const dockNote = w.pinnedMissing ? "fallback" : w.pinned ? "pinned" : "lowest";
+      charts["bt-all"] = { kind: "btRings", list: w.list };
+      items.push({
+        section: w.pinnedMissing ? "Connected Devices" : "",
+        icon: "\uE83F",
+        title: "All Devices",
+        subtitle: `${w.list.length} connected`,
+        tags: [{ text: `Lowest ${lowest.pct}%`, tone: lowest.pct <= 20 && !lowest.charging ? "danger" : "" }],
+        details: { title: "All Devices", body: `![All Devices](chart:bt-all)\n\n**Shown on the Dock:** ${w.active.name} (${dockNote})  \n${checked}` },
+        cmd: refresh("Refresh Now"),
+      });
       for (const d of w.list) {
         const isPinned = d.id === state.wireless.pinnedId;
         const isFallback = w.pinnedMissing && w.active && d.id === w.active.id;
         const isAutoLowest = !w.pinned && w.active && d.id === w.active.id;
-        const tags = [`${d.pct}%`];
-        if (isPinned && !w.pinnedMissing) tags.push({ text: "Pinned • In Dock", tone: "accent" });
+        const tags = [{ text: `${d.pct}%`, tone: d.charging ? "ok" : d.pct <= 20 ? "danger" : "" }];
+        if (d.charging) tags.push({ text: "Charging", tone: "ok" });
+        if (isPinned && !w.pinnedMissing) tags.push({ text: "Pinned in Dock", tone: "accent" });
         else if (isFallback) tags.push({ text: "Fallback in Dock", tone: "warn" });
-        else if (isAutoLowest) tags.push({ text: "Lowest • In Dock", tone: "accent" });
-        if (d.charging) tags.push({ text: "Wired / Charging", tone: "ok" });
-        else if (d.pct <= 20) tags.push({ text: "Low Battery", tone: "danger" });
+        else if (isAutoLowest) tags.push({ text: "In Dock", tone: "accent" });
+        charts["bt-" + d.id] = { kind: "btHistory", device: d };
         const more = [];
         if (w.pinned) more.push({ icon: "\uE77A", name: "Auto: Show Lowest Battery", run: unpinCmd });
         more.push(
@@ -1443,7 +1477,8 @@ const PAGES = {
         items.push({
           section: w.pinnedMissing ? "Connected Devices" : "",
           icon: deviceGlyph(d.kind), title: d.name, tags,
-          subtitle: d.detail ? `${d.conn} • ${d.detail}` : `${d.conn} • Battery: ${d.pct}%`,
+          subtitle: d.detail ? `${d.conn} • ${d.detail}` : d.conn,
+          details: { title: d.name, body: `![${d.name} History](chart:bt-${d.id})\n\n**Connection:** ${d.conn}  \n**Battery:** ${d.detail || `${d.pct}%`}${d.charging ? " (charging)" : ""}  \n${checked}` },
           cmd: isPinned
             ? { name: "Unpin (Show Lowest)", run: unpinCmd }
             : { name: "Pin to Dock", run: () => { state.wireless = { pinnedId: d.id, pinnedName: d.name }; toast(`Pinned ${d.name} to Dock`); } },
@@ -1451,9 +1486,10 @@ const PAGES = {
         });
       }
     }
-    items.push({ section: w.pinnedMissing ? "Actions" : "", icon: "", title: "Refresh Wireless Battery Levels", subtitle: "Force an immediate Bluetooth, GATT, Logitech HID++, and XInput scan", cmd: refresh("Refresh Now") });
-    items.push({ section: w.pinnedMissing ? "Actions" : "", icon: "", title: "Open Windows Bluetooth & Devices Settings", subtitle: "Manage paired devices in Windows Settings", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
-    return { kind: "list", name: "Wireless Devices", title: "Wireless Device Batteries", icon: "", placeholder: "Filter wireless devices...", items };
+    items.push({ section: w.pinnedMissing ? "Actions" : "", icon: "", title: "Refresh Battery Levels", subtitle: "Scan all devices now", cmd: refresh("Refresh Now") });
+    items.push({ section: w.pinnedMissing ? "Actions" : "", icon: "", title: "Bluetooth & Devices Settings", subtitle: "Open Windows Settings", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
+    keepDetailsOpen(items);
+    return { kind: "list", name: "Wireless Devices", title: "Wireless Device Batteries", icon: "", placeholder: "Filter wireless devices...", showDetails: true, charts, items };
   },
 
   network() {
@@ -1988,7 +2024,7 @@ const PAGES = {
     const win = state.aiWindow || "5h";
     const winLabel = win === "week" ? "Weekly" : "5h";
     const charts = {
-      "ai-compare": { kind: "aiCompare", ai, win, dark: true, w: 446, h: 245 },
+      "ai-compare": { kind: "aiCompare", ai, win, dark: true, w: 446, h: 269 },
     };
     const dockDetailBody = dock.mode === "auto"
       ? `**Mode:** ${AI_DOCK_AUTO_LABEL}  \n**Showing:** ${dock.band.title}  •  ${dock.band.subtitle}\n\nAutomatically tracks whichever signed-in provider and window (5-hour or weekly) is closest to its limit.\n\nPress **Enter** to pin a specific provider to the Dock.`
@@ -2201,7 +2237,7 @@ const PAGES = {
         { icon: "\uE774", ...uri("Open Cursor Usage", "https://cursor.com/dashboard?tab=usage") },
       ],
       content: [
-        { chart: { kind: "aiCompare", ai, win, dark: true, w: 480, h: 245, center: true } },
+        { chart: { kind: "aiCompare", ai, win, dark: true, w: 480, h: 269, center: true } },
         {
           form: {
             compact: true,
@@ -3273,6 +3309,32 @@ function sizeChartCanvas(cv, w) {
   }
 }
 
+/* Where "now" is inside a limit's window. The bars show what is left, so the marker sits at the share of time
+   left: a bar that reaches past the marker means the limit will outlast the window at this pace. */
+function aiNow(reset, isWeek) {
+  const part = unit => Number((reset.match(new RegExp("(\\d+)" + unit)) || [0, 0])[1]);
+  const left = part("d") * 1440 + part("h") * 60 + part("m");
+  const total = isWeek ? 7 * 1440 : 300;
+  if (!left || left > total) return null; // unknown, or the window has already reset
+  const gone = total - left;
+  const text = isWeek
+    ? `NOW: DAY ${Math.min(7, Math.floor(gone / 1440) + 1)} OF 7`
+    : `NOW: ${gone >= 60 ? Math.floor(gone / 60) + "H " : ""}${gone % 60}M OF 5H`;
+  return { left: left / total, text };
+}
+function drawAiNowMarker(c, P, now, x, y, barW, barH, withLabel) {
+  if (!now) return;
+  const mx = Math.min(x + barW - 1, Math.max(x + 1, x + Math.round(barW * now.left)));
+  c.fillStyle = rgb(P.cardBg); c.fillRect(mx - 2, y - 3, 4, barH + 6);
+  c.fillStyle = rgb(P.text1); c.fillRect(mx - 1, y - 3, 2, barH + 6);
+  if (!withLabel) return;
+  c.font = FONT1; c.textAlign = "left";
+  const tw = c.measureText(now.text).width;
+  const tx = Math.min(x + barW - tw, Math.max(x, Math.round(mx - tw / 2)));
+  c.fillStyle = rgb(P.cardBg); c.fillRect(tx - 3, y + barH + 4, tw + 6, 10); // keeps the grid lines off the text
+  c.fillStyle = rgb(P.text2); c.fillText(now.text, tx, y + barH + 5);
+}
+
 function drawAiUsageCard(cv, spec) {
   const w = spec.w || 300, h = spec.h || 175;
   const P = spec.dark ? PALETTES.dark : PALETTES.light;
@@ -3306,16 +3368,18 @@ function drawAiUsageCard(cv, spec) {
   }
 
   const rows = [
-    { label: "5-HOUR WINDOW", pct: p.shortPct, reset: p.shortReset, col: rgb(P.down), y: 60 },
-    { label: "WEEKLY LIMIT", pct: p.weekPct, reset: p.weekReset, col: rgb(P.up), y: 115 },
+    { label: "5-HOUR WINDOW", pct: p.shortPct, reset: p.shortReset, week: false, col: rgb(P.down), y: 60 },
+    { label: "WEEKLY LIMIT", pct: p.weekPct, reset: p.weekReset, week: true, col: rgb(P.up), y: 115 },
   ];
   for (const row of rows) {
     const fillCol = row.pct === 0 ? "rgb(244, 63, 94)" : row.pct <= 25 ? "rgb(245, 158, 11)" : row.col;
     c.font = FONT1;
     c.fillStyle = rgb(P.text1); c.textAlign = "left";
     c.fillText(row.label, padL, row.y);
+    c.fillStyle = rgb(P.text2);
+    c.fillText(`RESETS IN ${row.reset.toUpperCase()}`, padL + c.measureText(row.label).width + 12, row.y);
     c.fillStyle = row.pct === 0 ? "rgb(251, 113, 133)" : rgb(P.text1); c.textAlign = "right";
-    c.fillText(`${row.pct}% REMAINING`, w - padR, row.y);
+    c.fillText(row.pct === 0 ? "LIMIT REACHED" : `${row.pct}% REMAINING`, w - padR, row.y);
 
     const barY = row.y + 15, barH = 11;
     box(padL, barY, barW, barH, 5.5, rgb(P.trackElapsed));
@@ -3324,20 +3388,13 @@ function drawAiUsageCard(cv, spec) {
       box(padL, barY, fw, barH, 5.5, fillCol);
     }
 
-    c.textAlign = "left";
-    c.fillStyle = rgb(P.text2);
-    c.fillText(`RESETS IN ${row.reset.toUpperCase()}`, padL, barY + 16);
-    if (row.pct === 0) {
-      c.textAlign = "right";
-      c.fillStyle = "rgb(251, 113, 133)";
-      c.fillText("LIMIT REACHED", w - padR, barY + 16);
-    }
+    drawAiNowMarker(c, P, aiNow(row.reset, row.week), padL, barY, barW, barH, true);
   }
   c.textAlign = "left";
 }
 
 function drawAiCompareCard(cv, spec) {
-  const w = spec.w || 480, h = spec.h || 245;
+  const w = spec.w || 480, h = spec.h || 269;
   const P = spec.dark !== false ? PALETTES.dark : PALETTES.light;
   const ai = spec.ai;
   const isWeek = spec.win === "week";
@@ -3373,7 +3430,7 @@ function drawAiCompareCard(cv, spec) {
 
   const compact = h <= 190;
   const rowStart = compact ? 54 : 64;
-  const rowStep = compact ? 38 : 54;
+  const rowStep = compact ? 38 : 62;
   const barOffset = compact ? 14 : 17;
   const barH = compact ? 11 : 16;
   const logoSize = compact ? 12 : 14;
@@ -3432,6 +3489,7 @@ function drawAiCompareCard(cv, spec) {
       c.beginPath(); c.roundRect(padL + 0.5, by + 0.5, barW - 1, barH - 1, barH / 2);
       c.strokeStyle = "rgba(244, 63, 94, 0.55)"; c.lineWidth = 1; c.stroke();
     }
+    drawAiNowMarker(c, P, aiNow(reset, isWeek), padL, by, barW, barH, !compact);
   });
 
   if (!compact) {
@@ -3608,6 +3666,170 @@ function drawAnimeCard(cv, spec) {
   const progLabel = a.nextEp && a.totalEps ? `${a.nextEp - 1}/${a.totalEps} AIRED` : (a.nextEp ? "ONGOING" : "UPCOMING");
   c.fillText(progLabel, w - 14, barY - 3);
   c.textAlign = "left";
+}
+
+/* Bluetooth cards. Colours: red at 20% or less, amber up to 40%, green above or while charging. */
+const batteryColor = (pct, charging) => (charging ? [52, 211, 153] : pct <= 20 ? [251, 113, 133] : pct <= 40 ? [251, 191, 36] : [52, 211, 153]);
+const UI_FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+const ICON_FONT = '"Segoe Fluent Icons", "Segoe MDL2 Assets"';
+function startBatteryCard(cv, w, h) {
+  const P = PALETTES.dark;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  sizeChartCanvas(cv, w);
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.beginPath(); c.roundRect(0.5, 0.5, w - 1, h - 1, 12);
+  c.fillStyle = rgb(P.cardBg); c.fill(); c.strokeStyle = rgb(P.cardBorder); c.lineWidth = 1; c.stroke();
+  const text = (s, x, y, font, fill, align = "left", base = "top") => {
+    c.font = font; c.fillStyle = fill; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y);
+  };
+  return { c, P, text };
+}
+function drawBolt(c, x, y, s, fill) {
+  c.beginPath();
+  [[0.15, -0.5], [-0.32, 0.1], [-0.02, 0.1], [-0.15, 0.5], [0.32, -0.1], [0.02, -0.1]].forEach(([dx, dy], i) => c[i ? "lineTo" : "moveTo"](x + dx * s, y + dy * s));
+  c.closePath(); c.fillStyle = fill; c.fill();
+}
+/* One ring per battery; AirPods get one for each bud and the case, with their name underneath */
+function batteryRings(list) {
+  const kinds = { Mouse: "Mouse", Keyboard: "Keyboard", Audio: "Headphones", Controller: "Controller" };
+  const label = d => (kinds[d.kind] && list.filter(o => o.kind === d.kind).length === 1 ? kinds[d.kind] : d.name);
+  return list.map(d => ({
+    name: d.name,
+    rings: d.parts && d.parts.length > 1
+      ? d.parts.map(([part, pct, charging]) => ({ label: part, pct, charging, part }))
+      : [{ label: label(d), pct: d.pct, charging: d.charging, glyph: deviceGlyph(d.kind) }],
+  }));
+}
+function drawBatteryRingsCard(cv, spec) {
+  const w = 446, perRow = 5, rowH = 134;
+  const rows = [[]];
+  for (const g of batteryRings(spec.list)) {
+    const used = rows[rows.length - 1].reduce((n, x) => n + x.rings.length, 0);
+    if (used && used + g.rings.length > perRow) rows.push([]);
+    rows[rows.length - 1].push(g);
+  }
+  const { c, P, text } = startBatteryCard(cv, w, 232 + (rows.length - 1) * rowH);
+  const low = spec.list[0];
+  text("BATTERIES", 18, 14, FONT2, rgb(P.text1));
+  text(`LOWEST: ${low.name.toUpperCase()} ${low.pct}%`, 18, 34, FONT1, rgb(P.text2));
+
+  rows.forEach((groups, r) => {
+    const count = groups.reduce((n, g) => n + g.rings.length, 0);
+    const cell = Math.min(104, (w - 36) / count);
+    let x = w / 2 - (cell * count) / 2;
+    const cy = 107 + r * rowH;
+    for (const g of groups) {
+      const left = x;
+      for (const ring of g.rings) {
+        const cx = x + cell / 2;
+        const color = rgb(batteryColor(ring.pct, ring.charging));
+        c.lineWidth = 7; c.lineCap = "round";
+        c.beginPath(); c.arc(cx, cy, 31, 0, Math.PI * 2); c.strokeStyle = rgb(P.grid); c.stroke();
+        c.beginPath(); c.arc(cx, cy, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(1, ring.pct) / 100); c.strokeStyle = color; c.stroke();
+        c.lineWidth = 1; c.lineCap = "butt";
+        if (ring.part === "Case") {
+          c.strokeStyle = rgb(P.text1); c.lineWidth = 1.8;
+          c.beginPath(); c.roundRect(cx - 13, cy - 10, 26, 20, 8); c.moveTo(cx - 13, cy - 2); c.lineTo(cx + 13, cy - 2); c.stroke();
+          c.lineWidth = 1;
+        } else if (ring.part) text(ring.part[0], cx, cy + 1, `700 20px ${UI_FONT}`, rgb(P.text1), "center", "middle");
+        else text(ring.glyph, cx, cy, `24px ${ICON_FONT}`, rgb(P.text1), "center", "middle");
+        if (ring.charging) {
+          c.beginPath(); c.arc(cx, cy - 31, 9, 0, Math.PI * 2); c.fillStyle = rgb(P.cardBg); c.fill();
+          drawBolt(c, cx, cy - 31, 14, color);
+        }
+        text(`${ring.pct}%`, cx, cy + 43, `700 17px ${UI_FONT}`, ring.pct <= 20 && !ring.charging ? color : rgb(P.text1), "center");
+        c.font = `12px ${UI_FONT}`;
+        let name = ring.label;
+        while (c.measureText(name).width > cell - 6 && name.length > 2) name = name.replace(/.…?$/, "").trimEnd() + "…";
+        text(name, cx, cy + 66, `12px ${UI_FONT}`, rgb(P.text2), "center");
+        x += cell;
+      }
+      if (g.rings.length > 1) {
+        c.fillStyle = rgb(P.cardBorder); c.fillRect(left + 8, cy + 85, x - left - 16, 1);
+        text(g.name, (left + x) / 2, cy + 89, `11px ${UI_FONT}`, rgb(P.text2), "center");
+      }
+    }
+  });
+}
+
+/* How fast the battery drains since it was last charged. Only time in which the device was on counts, and only what it
+   used in that time. The app also skips the first level of a device that reports in big steps. */
+function batteryEstimate(d) {
+  if (d.charging) return { left: "CHARGING NOW", right: "" };
+  let hours = 0, drop = 0, highest = d.pct, next = null;
+  for (let i = d.hist.length - 1; i >= 0; i--) {
+    const pt = d.hist[i];
+    if (!pt) { next = null; continue; }
+    if (pt[1] < highest - 2) break; // it was charged after this point
+    if (next) { hours += pt[0] - next[0]; drop += Math.max(0, pt[1] - next[1]); }
+    highest = Math.max(highest, pt[1]); next = pt;
+  }
+  if (hours < 1 || drop < 3) return { left: "NOT ENOUGH HISTORY YET TO ESTIMATE TIME LEFT", right: "" };
+  const rate = drop / hours, left = d.pct / rate;
+  return {
+    left: `USES ABOUT ${rate < 1 ? rate.toFixed(1) : Math.round(rate)}% PER HOUR`,
+    right: left >= 48 ? `ABOUT ${Math.round(left / 24)} DAYS OF USE LEFT` : `ABOUT ${Math.max(1, Math.round(left))}H OF USE LEFT`,
+  };
+}
+function drawBatteryHistoryCard(cv, spec) {
+  const w = 446, h = 232, d = spec.device;
+  const { c, P, text } = startBatteryCard(cv, w, h);
+  text("BATTERY HISTORY", 18, 14, FONT2, rgb(P.text1));
+  text("LAST 24 HOURS", 18, 34, FONT1, rgb(P.text2));
+  text(`${d.pct}%`, w - 18, 14, `700 24px ${UI_FONT}`, rgb(batteryColor(d.pct, d.charging)), "right");
+
+  const X = 52, W = 376, Y = 62, H = 104;
+  const px = ago => X + W * (1 - ago / 24), py = pct => Y + H * (1 - pct / 100);
+  for (const pct of [100, 50, 0]) {
+    text(`${pct}%`, 44, py(pct), FONT1, rgb(P.text2), "right", "middle");
+    c.setLineDash(pct ? [3, 3] : []); c.strokeStyle = rgb(pct ? P.grid : P.axis);
+    c.beginPath(); c.moveTo(X, py(pct) + 0.5); c.lineTo(X + W, py(pct) + 0.5); c.stroke();
+  }
+  c.setLineDash([]);
+
+  // Clock times every 6 hours, and NOW at the right edge
+  for (let ago = (state.clock / 60) % 6; ago <= 24; ago += 6) {
+    const x = px(ago);
+    if (x > X + W - 52) continue;
+    text(hhmm(state.clock - Math.round(ago * 60)), Math.max(X + 14, x), Y + H + 8, FONT1, rgb(P.text2), "center");
+  }
+  text("NOW", X + W, Y + H + 8, FONT1, rgb(P.text2), "right");
+
+  for (const [from, to] of d.chg || []) {
+    c.fillStyle = "rgba(52, 211, 153, 0.14)"; c.fillRect(px(from), Y, px(to) - px(from), H);
+    if (px(to) - px(from) >= 8) drawBolt(c, (px(from) + px(to)) / 2, Y + H - 12, 13, "rgb(52, 211, 153)");
+  }
+
+  // Solid while the device was on, dotted across the gaps
+  const runs = [[]];
+  for (const pt of d.hist) { if (pt) runs[runs.length - 1].push(pt); else runs.push([]); }
+  const fill = c.createLinearGradient(0, Y, 0, Y + H);
+  fill.addColorStop(0, "rgba(56, 189, 248, 0.45)"); fill.addColorStop(1, "rgba(56, 189, 248, 0.03)");
+  c.lineJoin = "round"; c.lineWidth = 2.5;
+  runs.forEach((run, i) => {
+    if (run[0][0] - run[run.length - 1][0] > 0.2) {
+      c.beginPath(); c.moveTo(px(run[0][0]), Y + H);
+      run.forEach(([ago, pct]) => c.lineTo(px(ago), py(pct)));
+      c.lineTo(px(run[run.length - 1][0]), Y + H); c.closePath(); c.fillStyle = fill; c.fill();
+    }
+    c.strokeStyle = rgb(P.down);
+    c.beginPath(); run.forEach(([ago, pct], j) => c[j ? "lineTo" : "moveTo"](px(ago), py(pct))); c.stroke();
+    if (i) {
+      const from = runs[i - 1][runs[i - 1].length - 1];
+      c.setLineDash([2, 4]); c.lineWidth = 1.5; c.strokeStyle = "rgba(156, 168, 188, 0.6)";
+      c.beginPath(); c.moveTo(px(from[0]), py(from[1])); c.lineTo(px(run[0][0]), py(run[0][1])); c.stroke();
+      c.setLineDash([]); c.lineWidth = 2.5;
+    }
+  });
+  c.lineWidth = 1;
+  c.beginPath(); c.arc(X + W, py(d.pct), 4.5, 0, Math.PI * 2); c.fillStyle = "#ffffff"; c.fill();
+  if (d.hist[0][0] < 1) text("HISTORY FILLS UP WHILE DOCKPULSE IS RUNNING", X + W / 2, Y + H / 2 + 16, FONT1, rgb(P.text2), "center", "middle");
+
+  const est = batteryEstimate(d);
+  text(est.left, 18, 206, FONT1, rgb(P.text2));
+  text(est.right, w - 18, 206, FONT1, rgb(P.text1), "right");
 }
 
 /* Today card for the details pane: checklist bar, one segment per glass of water, and coffee status */
@@ -4370,6 +4592,8 @@ function fillDetails(det, details) {
         else if (spec.kind === "anime") drawAnimeCard(cv, spec);
         else if (spec.kind === "aiBars") drawAiUsageCard(cv, spec);
         else if (spec.kind === "aiCompare") drawAiCompareCard(cv, spec);
+        else if (spec.kind === "btRings") drawBatteryRingsCard(cv, spec);
+        else if (spec.kind === "btHistory") drawBatteryHistoryCard(cv, spec);
         else if (spec.kind === "netLive") {
           cv.setAttribute("data-live", "net");
           cv.setAttribute("data-w", String(spec.w || 320));
@@ -4582,6 +4806,8 @@ $("scenario").addEventListener("change", e => {
     state.stack = ["home", "prayer"];
   } else if (state.scenario === "ai_limit" || state.scenario === "ai_nosignin" || state.scenario === "ai_dock_antigravity") {
     state.stack = ["home", "aiUsage"];
+  } else if (state.scenario === "bt_new" || state.scenario === "bt_many") {
+    state.stack = ["home", "wireless"];
   } else if (state.scenario === "bt_fallback") {
     state.wireless = { pinnedId: "airpods-pro-3", pinnedName: "AirPods Pro 3" };
     state.stack = ["home", "wireless"];

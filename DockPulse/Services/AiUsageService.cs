@@ -20,6 +20,45 @@ public sealed record AiLimitWindow(
     DateTimeOffset? ResetsAtUtc,
     bool ResetPassed)
 {
+    /// <summary>How long the whole window lasts.</summary>
+    public TimeSpan Length { get; init; } = WindowShort == "5h" ? TimeSpan.FromHours(5) : TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Where "now" is inside the window: the share of time left (0-1) and a label such as "NOW: 3H 48M OF 5H"
+    /// or "NOW: DAY 4 OF 7". Null when the reset time is unknown or has passed.
+    /// </summary>
+    public (double TimeLeft, string Text)? GetNow(DateTimeOffset nowUtc)
+    {
+        if (ResetPassed || ResetsAtUtc is not { } resetsAt || resetsAt <= nowUtc)
+        {
+            return null;
+        }
+
+        // Same rounding as FormatResetShort, so "resets in" and "now" add up to the whole window
+        double exact = (resetsAt - nowUtc).TotalMinutes;
+        int left = (int)(exact >= 60 ? Math.Floor(exact) : Math.Ceiling(exact));
+        int total = (int)Math.Round(Length.TotalMinutes);
+        if (left > total)
+        {
+            return null;
+        }
+
+        int gone = total - left;
+        string text;
+        if (total >= 1440)
+        {
+            int days = (int)Math.Round(total / 1440.0);
+            text = $"NOW: DAY {Math.Min(days, (gone / 1440) + 1)} OF {days}";
+        }
+        else
+        {
+            string hours = gone >= 60 ? $"{gone / 60}H " : string.Empty;
+            text = $"NOW: {hours}{gone % 60}M OF {(int)Math.Round(total / 60.0)}H";
+        }
+
+        return ((double)left / total, text);
+    }
+
     public string FormatResetShort(DateTimeOffset nowUtc)
     {
         if (ResetPassed || ResetsAtUtc is null)
@@ -1229,8 +1268,10 @@ public sealed partial class AiUsageService
             : Math.Clamp((int)Math.Round(100.0 - usedPct), 0, 100);
 
         string label = defaultLabel;
-        if (TryReadDouble(obj, "window_minutes", out double winMins) && winMins > 0)
+        TimeSpan? length = null;
+        if (TryReadDouble(obj, "window_minutes", out double winMins) && winMins is >= 60 and < 1_000_000)
         {
+            length = TimeSpan.FromMinutes(winMins);
             if (Math.Abs(winMins - 300.0) < 1.0)
             {
                 label = "5-Hour Window";
@@ -1251,7 +1292,8 @@ public sealed partial class AiUsageService
             }
         }
 
-        return new AiLimitWindow(windowShort, label, remainingPct, resetsAt, resetPassed);
+        var window = new AiLimitWindow(windowShort, label, remainingPct, resetsAt, resetPassed);
+        return length is { } known ? window with { Length = known } : window;
     }
 
     private static DateTimeOffset? TryParseTimestamp(JsonElement obj, string propName)

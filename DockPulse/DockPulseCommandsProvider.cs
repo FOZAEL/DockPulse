@@ -24,6 +24,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
     // Pages opened from the Dock are separate from the ones in the Command Palette window: the Dock panel is
     // narrower, so its Prayer and Calendar cards differ, and its details pane has another size.
     private readonly WirelessDevicesPage _wirelessPage;
+    private readonly WirelessDevicesPage _wirelessDockPage;
     private readonly NetworkDashboardPage _networkDashboardPage;
     private readonly NetworkUsagePage _networkPage;
     private readonly NetworkUsagePage _networkDockPage;
@@ -91,7 +92,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _todayService = new TodayService();
         _pomodoroService = new PomodoroService();
 
-        _wirelessPage = new WirelessDevicesPage(_wirelessService);
+        _wirelessPage = new WirelessDevicesPage(_wirelessService, inDock: false);
+        _wirelessDockPage = new WirelessDevicesPage(_wirelessService, inDock: true);
         _networkDashboardPage = new NetworkDashboardPage();
         _networkPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: false);
         _networkDockPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: true);
@@ -125,7 +127,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _pomodoroStatsPage = new PomodoroStatsPage(_pomodoroService, _pomodoroSettingsPage);
         _pomodoroPage = new PomodoroPage(_pomodoroService, _pomodoroStatsPage, _pomodoroSettingsPage);
 
-        _wirelessDockItem = new WirelessBatteryDockBandItem(_wirelessService, _wirelessPage);
+        _wirelessDockItem = new WirelessBatteryDockBandItem(_wirelessService, _wirelessDockPage);
         _networkDockItem = new NetworkUsageDockBandItem(_networkService, _networkDockPage, _networkPage, _networkDashboardPage);
         _locationDockItem = new LocationDockBandItem(_locationService, _locationPage);
         _calendarDockItem = new CalendarDockBandItem(_calendarService, _calendarDockPage, _calendarSettingsPage);
@@ -143,6 +145,7 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _workFolderDockItem = new WorkingFolderDockBandItem(_workFolderService, _workFolderSettingsPage, _openWorkFolderCommand);
 
         _wirelessPage.OnManualRefresh = () => _ = _wirelessDockItem.RefreshAsync(forceUncached: true);
+        _wirelessDockPage.OnManualRefresh = _wirelessPage.OnManualRefresh;
         _networkPage.OnManualRefresh = () => _ = _networkDockItem.RefreshAsync();
         _networkDockPage.OnManualRefresh = _networkPage.OnManualRefresh;
         _networkDashboardPage.OnManualRefresh = () => _ = _networkDockItem.RefreshAsync();

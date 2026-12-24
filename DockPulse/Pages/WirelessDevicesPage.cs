@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Globalization;
+using System.Linq;
 using DockPulse.Commands;
 using DockPulse.Helpers;
 using DockPulse.Services;
@@ -12,53 +13,35 @@ namespace DockPulse.Pages;
 internal sealed partial class WirelessDevicesPage : ListPage
 {
     private readonly WirelessBatteryService _service;
-    private readonly object _devicesLock = new();
-    private IReadOnlyList<WirelessDeviceBattery> _devices = [];
+    private readonly bool _inDock;
 
     public Action? OnManualRefresh { get; set; }
 
-    public WirelessDevicesPage(WirelessBatteryService service)
+    /// <param name="service">Reads the batteries and keeps their history.</param>
+    /// <param name="inDock">True for the page the Dock band opens, false for the one in the Command Palette window.</param>
+    public WirelessDevicesPage(WirelessBatteryService service, bool inDock)
     {
         _service = service;
+        _inDock = inDock;
 
-        Id = "com.dockpulse.page.wireless";
+        Id = inDock ? "com.dockpulse.page.wireless.dock" : "com.dockpulse.page.wireless";
         Name = "Wireless Devices";
         Title = "Wireless Device Batteries";
         Icon = new IconInfo("\uE702");
         PlaceholderText = "Filter wireless devices...";
+        ShowDetails = true;
 
-        _service.PinChanged += OnPinChanged;
+        _service.PinChanged += OnChanged;
+        _service.DevicesScanned += OnChanged;
     }
 
-    private void OnPinChanged()
-    {
-        int count;
-        lock (_devicesLock)
-        {
-            count = _devices.Count;
-        }
-
-        RaiseItemsChanged(count + 3);
-    }
-
-    public void UpdateDevices(IReadOnlyList<WirelessDeviceBattery> devices)
-    {
-        lock (_devicesLock)
-        {
-            _devices = devices;
-        }
-
-        RaiseItemsChanged(devices.Count + 3);
-    }
+    private void OnChanged() => RaiseItemsChanged();
 
     public override IListItem[] GetItems()
     {
-        IReadOnlyList<WirelessDeviceBattery> devices;
-        lock (_devicesLock)
-        {
-            devices = _devices;
-        }
-
+        var (devices, scannedAt) = _service.LastScan;
+        var now = DateTimeOffset.UtcNow;
+        string lastChecked = $"_Last checked at {scannedAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}_";
         var selection = _service.ResolveSelection(devices);
         bool hasPin = !string.IsNullOrWhiteSpace(selection.PinnedId);
         var items = new List<IListItem>();
@@ -120,6 +103,7 @@ internal sealed partial class WirelessDevicesPage : ListPage
         }
         else
         {
+            items.Add(BuildAllDevicesItem(devices, selection, lastChecked));
             foreach (var device in devices)
             {
                 bool isPinned = string.Equals(device.Id, selection.PinnedId, StringComparison.OrdinalIgnoreCase);
@@ -132,12 +116,19 @@ internal sealed partial class WirelessDevicesPage : ListPage
 
                 var tags = new List<ITag>
                 {
-                    DockPulseHelpers.CreateTag($"{device.BatteryPercent}%"),
+                    DockPulseHelpers.CreateTag(
+                        $"{device.BatteryPercent}%",
+                        device.IsWiredOrCharging ? TagTone.Ok : device.BatteryPercent <= 20 ? TagTone.Danger : TagTone.Default),
                 };
+
+                if (device.IsWiredOrCharging)
+                {
+                    tags.Add(DockPulseHelpers.CreateTag("Charging", TagTone.Ok));
+                }
 
                 if (isPinned && !selection.PinnedMissing)
                 {
-                    tags.Add(DockPulseHelpers.CreateTag("Pinned • In Dock", TagTone.Accent));
+                    tags.Add(DockPulseHelpers.CreateTag("Pinned in Dock", TagTone.Accent));
                 }
                 else if (isFallback)
                 {
@@ -145,21 +136,12 @@ internal sealed partial class WirelessDevicesPage : ListPage
                 }
                 else if (isAutoLowest)
                 {
-                    tags.Add(DockPulseHelpers.CreateTag("Lowest • In Dock", TagTone.Accent));
-                }
-
-                if (device.IsWiredOrCharging)
-                {
-                    tags.Add(DockPulseHelpers.CreateTag("Wired / Charging", TagTone.Ok));
-                }
-                else if (device.BatteryPercent <= 20)
-                {
-                    tags.Add(DockPulseHelpers.CreateTag("Low Battery", TagTone.Danger));
+                    tags.Add(DockPulseHelpers.CreateTag("In Dock", TagTone.Accent));
                 }
 
                 string subtitle = !string.IsNullOrWhiteSpace(device.DetailText)
                     ? $"{device.ConnectionType} • {device.DetailText}"
-                    : $"{device.ConnectionType} • Battery: {device.BatteryPercent}%";
+                    : device.ConnectionType;
 
                 string deviceId = device.Id;
                 string deviceName = device.Name;
@@ -190,6 +172,7 @@ internal sealed partial class WirelessDevicesPage : ListPage
                     Subtitle = subtitle,
                     Icon = new IconInfo(WirelessBatteryService.GetDeviceGlyph(device.Kind)),
                     Tags = [.. tags],
+                    Details = BuildHistoryDetails(device, now, lastChecked),
                     MoreCommands = [.. deviceMore],
                 });
             }
@@ -198,44 +181,75 @@ internal sealed partial class WirelessDevicesPage : ListPage
         items.Add(new ListItem(new ActionCommand("Refresh Now", TriggerRefresh, new IconInfo("\uE72C")))
         {
             Section = selection.PinnedMissing ? "Actions" : string.Empty,
-            Title = "Refresh Wireless Battery Levels",
-            Subtitle = "Force an immediate Bluetooth, GATT, Logitech HID++, and XInput scan",
+            Title = "Refresh Battery Levels",
+            Subtitle = "Scan all devices now",
             Icon = new IconInfo("\uE72C"),
         });
 
         items.Add(new ListItem(new OpenUriCommand("Open Bluetooth Settings", "ms-settings:bluetooth", new IconInfo("\uE713")))
         {
             Section = selection.PinnedMissing ? "Actions" : string.Empty,
-            Title = "Open Windows Bluetooth & Devices Settings",
-            Subtitle = "Manage paired devices in Windows Settings",
+            Title = "Bluetooth & Devices Settings",
+            Subtitle = "Open Windows Settings",
             Icon = new IconInfo("\uE713"),
         });
 
+        DockPulseHelpers.KeepDetailsOpen(items);
         return [.. items];
     }
 
-    private void TriggerRefresh()
+    private ListItem BuildAllDevicesItem(
+        IReadOnlyList<WirelessDeviceBattery> devices,
+        ResolvedWirelessSelection selection,
+        string lastChecked)
     {
-        if (OnManualRefresh is not null)
-        {
-            OnManualRefresh();
-            return;
-        }
+        var lowest = devices[0];
+        string card = CardImageStore.Shared.Markdown(
+            "All Devices",
+            "wireless-all",
+            () => BatteryCardRenderer.RenderRingsPng(devices),
+            string.Join('\n', devices.Select(DescribeBattery)));
+        string dockNote = selection.PinnedMissing ? "fallback" : selection.PinnedId is not null ? "pinned" : "lowest";
 
-        _ = RefreshAsync();
+        return new ListItem(new ActionCommand("Refresh Now", TriggerRefresh, new IconInfo("\uE72C")))
+        {
+            Section = selection.PinnedMissing ? "Connected Devices" : string.Empty,
+            Icon = new IconInfo("\uE83F"),
+            Title = "All Devices",
+            Subtitle = $"{devices.Count} connected",
+            Tags =
+            [
+                DockPulseHelpers.CreateTag(
+                    $"Lowest {lowest.BatteryPercent}%",
+                    lowest.BatteryPercent <= 20 && !lowest.IsWiredOrCharging ? TagTone.Danger : TagTone.Default),
+            ],
+            Details = DockPulseHelpers.CreateDetails(
+                "All Devices",
+                $"{card}\n\n**Shown on the Dock:** {selection.Active?.Name} ({dockNote})  \n{lastChecked}",
+                _inDock),
+        };
     }
 
-    public async Task RefreshAsync(bool forceUncached = true)
+    private Details BuildHistoryDetails(WirelessDeviceBattery device, DateTimeOffset now, string lastChecked)
     {
-        IsLoading = true;
-        try
-        {
-            var latest = await _service.GetDevicesAsync(forceUncached).ConfigureAwait(false);
-            UpdateDevices(latest);
-        }
-        finally
-        {
-            IsLoading = false;
-        }
+        // Five minutes move the chart by about one pixel, so it isn't drawn again for every scan
+        long timeSlot = now.ToUnixTimeSeconds() / 300;
+        string card = CardImageStore.Shared.Markdown(
+            $"{device.Name} History",
+            $"wireless-{device.Id}",
+            () => BatteryCardRenderer.RenderHistoryPng(device, _service.GetHistory(device, now), now.ToLocalTime()),
+            $"{timeSlot}|{DescribeBattery(device)}");
+
+        string battery = !string.IsNullOrWhiteSpace(device.DetailText) ? device.DetailText : $"{device.BatteryPercent}%";
+        string charging = device.IsWiredOrCharging ? " (charging)" : string.Empty;
+        return DockPulseHelpers.CreateDetails(
+            device.Name,
+            $"{card}\n\n**Connection:** {device.ConnectionType}  \n**Battery:** {battery}{charging}  \n{lastChecked}",
+            _inDock);
     }
+
+    private static string DescribeBattery(WirelessDeviceBattery device) =>
+        $"{device.Name}|{device.Kind}|{device.BatteryPercent}|{device.IsWiredOrCharging}|{device.DetailText}";
+
+    private void TriggerRefresh() => OnManualRefresh?.Invoke();
 }

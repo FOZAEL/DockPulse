@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -6,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace DockPulse.Services;
 
 /// <summary>
-/// RGBA drawing surface for the PNG cards (Calendar, Football, Anime, Today, prayer times). Shapes use anti-aliased signed distances,
+/// RGBA drawing surface for the PNG cards (Calendar, Football, Anime, Today, prayer times, batteries). Shapes use anti-aliased signed distances,
 /// text uses Windows' Segoe UI through GDI, drawn at 2x by default for sharp results.
 /// Coordinates passed in are 1x units.
 /// </summary>
@@ -17,6 +18,10 @@ internal sealed class GdiCanvas
     private readonly int Scale;
 
     private const string FontFamily = "Segoe UI";
+
+    // Windows 10 has no Fluent icons; its older font has the same codes
+    private static readonly Lazy<string> IconFamily = new(() =>
+        GdiText.IsInstalled("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets");
 
     private readonly int _w;
     private readonly int _h;
@@ -108,6 +113,140 @@ internal sealed class GdiCanvas
             }
         }
     }
+
+    /// <summary>Part of a ring with round ends, clockwise from 12 o'clock; a <paramref name="fraction"/> of 1 closes it.</summary>
+    public void StrokeArc(float cx, float cy, float r, float thickness, float fraction, byte cr, byte cg, byte cb, float a)
+    {
+        float half = thickness / 2, sweep = Math.Clamp(fraction, 0, 1) * MathF.Tau;
+        float endX = r * MathF.Sin(sweep), endY = -r * MathF.Cos(sweep);
+        ForEachPixel(cx - r - half, cy - r - half, cx + r + half, cy + r + half, (px, py, x, y) =>
+        {
+            x -= cx;
+            y -= cy;
+            float angle = MathF.Atan2(x, -y);
+            if (angle < 0)
+            {
+                angle += MathF.Tau;
+            }
+
+            float distance = angle <= sweep
+                ? MathF.Abs(Length(x, y) - r)
+                : MathF.Min(Length(x, y + r), Length(x - endX, y - endY));
+            Blend(px, py, cr, cg, cb, Math.Clamp(0.5f - ((distance - half) * Scale), 0, 1) * a);
+        });
+    }
+
+    /// <summary>Connected lines with round ends and joins.</summary>
+    public void StrokeLine(IReadOnlyList<(float X, float Y)> points, float thickness, byte cr, byte cg, byte cb, float a)
+    {
+        // Collect the coverage first, so the joins aren't painted twice
+        float half = thickness / 2;
+        var coverage = new float[_w * _h];
+        for (int i = 1; i < points.Count; i++)
+        {
+            var (x0, y0) = points[i - 1];
+            float dx = points[i].X - x0, dy = points[i].Y - y0;
+            float lengthSquared = Math.Max(1e-6f, (dx * dx) + (dy * dy));
+            ForEachPixel(
+                Math.Min(x0, points[i].X) - half,
+                Math.Min(y0, points[i].Y) - half,
+                Math.Max(x0, points[i].X) + half,
+                Math.Max(y0, points[i].Y) + half,
+                (px, py, x, y) =>
+                {
+                    float t = Math.Clamp((((x - x0) * dx) + ((y - y0) * dy)) / lengthSquared, 0, 1);
+                    float distance = Length(x - x0 - (t * dx), y - y0 - (t * dy));
+                    ref float pixel = ref coverage[(py * _w) + px];
+                    pixel = Math.Max(pixel, Math.Clamp(0.5f - ((distance - half) * Scale), 0, 1));
+                });
+        }
+
+        for (int i = 0; i < coverage.Length; i++)
+        {
+            if (coverage[i] > 0)
+            {
+                Blend(i % _w, i / _w, cr, cg, cb, coverage[i] * a);
+            }
+        }
+    }
+
+    /// <summary>Fills from a line (points from left to right) down to <paramref name="bottom"/>, fading between two opacities.</summary>
+    public void FillBelowLine(IReadOnlyList<(float X, float Y)> points, float top, float bottom, byte cr, byte cg, byte cb, float topAlpha, float bottomAlpha)
+    {
+        int next = 1;
+        int x1 = Math.Min(_w, (int)(points[^1].X * Scale));
+        for (int px = Math.Max(0, (int)(points[0].X * Scale)); px < x1; px++)
+        {
+            float x = (px + 0.5f) / Scale;
+            while (next < points.Count - 1 && points[next].X < x)
+            {
+                next++;
+            }
+
+            var (a, b) = (points[next - 1], points[next]);
+            float t = b.X > a.X ? Math.Clamp((x - a.X) / (b.X - a.X), 0, 1) : 1;
+            float lineY = a.Y + ((b.Y - a.Y) * t);
+            for (int py = Math.Max(0, (int)(lineY * Scale)); py < Math.Min(_h, (int)(bottom * Scale)); py++)
+            {
+                float fade = Math.Clamp((((py + 0.5f) / Scale) - top) / (bottom - top), 0, 1);
+                float edge = Math.Clamp(py + 1 - (lineY * Scale), 0, 1);
+                Blend(px, py, cr, cg, cb, (topAlpha + ((bottomAlpha - topAlpha) * fade)) * edge);
+            }
+        }
+    }
+
+    /// <summary>Fills a small shape given by its corners.</summary>
+    public void FillPolygon((float X, float Y)[] corners, byte cr, byte cg, byte cb, float a)
+    {
+        const int samples = 4;
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (var (x, y) in corners)
+        {
+            left = Math.Min(left, x);
+            top = Math.Min(top, y);
+            right = Math.Max(right, x);
+            bottom = Math.Max(bottom, y);
+        }
+
+        ForEachPixel(left, top, right, bottom, (px, py, _, _) =>
+        {
+            int hits = 0;
+            for (int s = 0; s < samples * samples; s++)
+            {
+                float x = (px + (((s % samples) + 0.5f) / samples)) / Scale;
+                float y = (py + (((s / samples) + 0.5f) / samples)) / Scale;
+                bool inside = false;
+                for (int i = 0, j = corners.Length - 1; i < corners.Length; j = i++)
+                {
+                    var (p, q) = (corners[i], corners[j]);
+                    if ((p.Y > y) != (q.Y > y) && x < ((q.X - p.X) * (y - p.Y) / (q.Y - p.Y)) + p.X)
+                    {
+                        inside = !inside;
+                    }
+                }
+
+                hits += inside ? 1 : 0;
+            }
+
+            Blend(px, py, cr, cg, cb, hits / (float)(samples * samples) * a);
+        });
+    }
+
+    /// <summary>Visits the pixels of an area, giving each one's index and its middle in 1x units.</summary>
+    private void ForEachPixel(float left, float top, float right, float bottom, Action<int, int, float, float> visit)
+    {
+        int x0 = Math.Max(0, (int)(left * Scale) - 1), x1 = Math.Min(_w, (int)(right * Scale) + 2);
+        int y0 = Math.Max(0, (int)(top * Scale) - 1), y1 = Math.Min(_h, (int)(bottom * Scale) + 2);
+        for (int py = y0; py < y1; py++)
+        {
+            for (int px = x0; px < x1; px++)
+            {
+                visit(px, py, (px + 0.5f) / Scale, (py + 0.5f) / Scale);
+            }
+        }
+    }
+
+    private static float Length(float x, float y) => MathF.Sqrt((x * x) + (y * y));
 
     /// <summary>Draws an RGBA image center-cropped into a rounded rectangle (1x units).</summary>
     public void DrawImageRoundedCover(byte[] rgba, int srcW, int srcH, float x, float y, float w, float h, float r)
@@ -204,6 +343,37 @@ internal sealed class GdiCanvas
                 {
                     Blend(px, py, cr, cg, cb, cov / 255f * a);
                 }
+            }
+        }
+    }
+
+    /// <summary>Draws a glyph of Windows' icon font with its visible shape centered on (cx, cy).</summary>
+    public void DrawIcon(string glyph, float cx, float cy, int sizePx, byte cr, byte cg, byte cb, float a)
+    {
+        var mask = GdiText.Render(glyph, sizePx * Scale, 400, IconFamily.Value);
+        if (mask is null)
+        {
+            return;
+        }
+
+        int left = mask.Width, right = -1, top = mask.Height, bottom = -1;
+        for (int i = 0; i < mask.Coverage.Length; i++)
+        {
+            if (mask.Coverage[i] != 0)
+            {
+                left = Math.Min(left, i % mask.Width);
+                right = Math.Max(right, i % mask.Width);
+                top = Math.Min(top, i / mask.Width);
+                bottom = Math.Max(bottom, i / mask.Width);
+            }
+        }
+
+        int ox = (int)MathF.Round((cx * Scale) - ((left + right + 1) / 2f)), oy = (int)MathF.Round((cy * Scale) - ((top + bottom + 1) / 2f));
+        for (int my = top; my <= bottom; my++)
+        {
+            for (int mx = left; mx <= right; mx++)
+            {
+                Blend(ox + mx, oy + my, cr, cg, cb, mask.Coverage[(my * mask.Width) + mx] / 255f * a);
             }
         }
     }
@@ -432,6 +602,31 @@ internal static class GdiText
         }
     }
 
+    /// <summary>GDI quietly swaps a missing font for another one, so ask which one it really picked.</summary>
+    public static bool IsInstalled(string family)
+    {
+        IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+        if (dc == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        IntPtr font = CreateFont(16, FW_NORMAL, family);
+        IntPtr old = SelectObject(dc, font);
+        try
+        {
+            var face = new char[64];
+            int length = GetTextFaceW(dc, face.Length, face);
+            return new string(face, 0, Math.Max(0, length)).TrimEnd('\0').Equals(family, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            SelectObject(dc, old);
+            DeleteObject(font);
+            DeleteDC(dc);
+        }
+    }
+
     public static Mask? Render(string text, int sizePx, int weight, string family)
     {
         if (string.IsNullOrEmpty(text))
@@ -547,6 +742,9 @@ internal static class GdiText
 
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern bool GetTextExtentPoint32W(IntPtr hdc, string lpString, int c, out SIZE psizl);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetTextFaceW(IntPtr hdc, int c, [Out] char[] lpName);
 
     [DllImport("gdi32.dll")]
     private static extern int SetBkMode(IntPtr hdc, int mode);

@@ -8,15 +8,12 @@ namespace DockPulse.Services;
 
 public static class AiUsageChartRenderer
 {
-    // The card is a Markdown image in the list's details pane, which shows images at their natural size and
-    // clips anything wider (about 345 px at Command Palette's default size). 300 px still fits the longest
-    // line ("ANTIGRAVITY CLI • CLAUDE AND GPT MODELS", ~233 px at 6 px per character) inside the padding.
     /// <summary>Cards in the details pane: as wide as the Dock panel's right side.</summary>
     public const int DetailsWidth = 446;
     public const int ProviderDetailsHeight = 175;
-    public const int CompareDetailsHeight = 245;
+    public const int CompareDetailsHeight = 269;
     public const int CompareDashboardWidth = 480;
-    public const int CompareDashboardHeight = 245;
+    public const int CompareDashboardHeight = 269;
 
     private readonly record struct Rgba(byte R, byte G, byte B, byte A = 255);
 
@@ -127,7 +124,7 @@ public static class AiUsageChartRenderer
 
         bool compact = height <= 190;
         int rowStart = compact ? 54 : 64;
-        int rowStep = compact ? 38 : 54;
+        int rowStep = compact ? 38 : 62;
         int barOffset = compact ? 14 : 17;
         int barH = compact ? 11 : 16;
         int logoSize = compact ? 12 : 14;
@@ -204,6 +201,8 @@ public static class AiUsageChartRenderer
             {
                 canvas.DrawRoundedRectBorder(padL, by, barW, barH, barH / 2, DangerOutline);
             }
+
+            DrawNowMarker(canvas, window.GetNow(nowUtc), padL, by, barW, barH, withLabel: !compact);
         }
 
         if (!compact)
@@ -265,8 +264,16 @@ public static class AiUsageChartRenderer
         Rgba fillCol = pct == 0 ? DangerBar : pct <= 25 ? WarnBar : defaultColor;
         Rgba pctCol = pct == 0 ? DangerText : TextPrimary;
 
-        canvas.DrawText(window.Label.ToUpperInvariant(), padL, rowY, TextPrimary, scale: 1);
-        string pctLabel = string.Create(CultureInfo.InvariantCulture, $"{pct}% REMAINING");
+        string label = window.Label.ToUpperInvariant();
+        canvas.DrawText(label, padL, rowY, TextPrimary, scale: 1);
+
+        string resetShort = window.FormatResetShort(nowUtc);
+        string resetLine = string.Equals(resetShort, "Reset", StringComparison.Ordinal)
+            ? "WINDOW RESET"
+            : $"RESETS IN {resetShort.ToUpperInvariant()}";
+        canvas.DrawText(resetLine, padL + PixelCanvas.MeasureText(label, scale: 1) + 12, rowY, TextSecondary, scale: 1);
+
+        string pctLabel = pct == 0 ? "LIMIT REACHED" : string.Create(CultureInfo.InvariantCulture, $"{pct}% REMAINING");
         int pctW = PixelCanvas.MeasureText(pctLabel, scale: 1);
         canvas.DrawText(pctLabel, rightEdge - pctW, rowY, pctCol, scale: 1);
 
@@ -279,18 +286,39 @@ public static class AiUsageChartRenderer
             canvas.FillRoundedRect(padL, barY, fw, barH, 5, fillCol);
         }
 
-        string resetShort = window.FormatResetShort(nowUtc);
-        string resetLine = string.Equals(resetShort, "Reset", StringComparison.Ordinal)
-            ? "WINDOW RESET"
-            : $"RESETS IN {resetShort.ToUpperInvariant()}";
-        canvas.DrawText(resetLine, padL, barY + 16, TextSecondary, scale: 1);
+        DrawNowMarker(canvas, window.GetNow(nowUtc), padL, barY, barW, barH, withLabel: true);
+    }
 
-        if (pct == 0)
+    /// <summary>
+    /// A line across the bar for the current moment. The bars show what is left, so it sits at the share of time
+    /// left: a bar that reaches past it means the limit will outlast the window at this pace.
+    /// </summary>
+    private static void DrawNowMarker(
+        PixelCanvas canvas,
+        (double TimeLeft, string Text)? now,
+        int x,
+        int y,
+        int barW,
+        int barH,
+        bool withLabel)
+    {
+        if (now is not { } marker)
         {
-            const string hit = "LIMIT REACHED";
-            int hitW = PixelCanvas.MeasureText(hit, scale: 1);
-            canvas.DrawText(hit, rightEdge - hitW, barY + 16, DangerText, scale: 1);
+            return;
         }
+
+        int mx = Math.Clamp(x + (int)Math.Round(barW * marker.TimeLeft), x + 1, x + barW - 1);
+        canvas.FillRect(mx - 2, y - 3, 4, barH + 6, CardBg);
+        canvas.FillRect(mx - 1, y - 3, 2, barH + 6, TextPrimary);
+        if (!withLabel)
+        {
+            return;
+        }
+
+        int textW = PixelCanvas.MeasureText(marker.Text, scale: 1);
+        int tx = Math.Clamp(mx - (textW / 2), x, x + barW - textW);
+        canvas.FillRect(tx - 3, y + barH + 4, textW + 6, 10, CardBg); // keeps the grid lines off the text
+        canvas.DrawText(marker.Text, tx, y + barH + 5, TextSecondary, scale: 1);
     }
 
     private static byte[] EncodePng(byte[] rgba, int width, int height)

@@ -30,7 +30,13 @@ public sealed record WirelessDeviceBattery(
     string ConnectionType,
     WirelessDeviceKind Kind,
     bool IsWiredOrCharging = false,
-    string? DetailText = null);
+    string? DetailText = null,
+    IReadOnlyList<WirelessBatteryPart>? Parts = null);
+
+/// <summary>One of several batteries in a device: an earbud or the charging case.</summary>
+public sealed record WirelessBatteryPart(string Label, int BatteryPercent, bool IsCharging);
+
+internal sealed record WirelessScan(IReadOnlyList<WirelessDeviceBattery> Devices, DateTimeOffset At);
 
 public sealed record ResolvedWirelessSelection(
     WirelessDeviceBattery? Active,
@@ -53,14 +59,23 @@ public sealed partial class WirelessBatteryService : IDisposable
 
     private const string SectionName = "wireless";
 
+    internal const string AppleBleConnection = "Apple BLE";
+
     private readonly LogitechHidppBatteryReader _logitechReader = new();
     private readonly AppleAirPodsBleReader _appleAirPodsReader = new();
+    private readonly BatteryHistory _history = new(() => DockPulseHelpers.GetSettingsFilePath("battery-history.json"));
     private readonly object _pinLock = new();
 
     private string? _pinnedDeviceId;
     private string? _pinnedDeviceName;
 
     public event Action? PinChanged;
+
+    /// <summary>Raised after every scan, also when no level changed.</summary>
+    public event Action? DevicesScanned;
+
+    /// <summary>The result of the newest scan and when it finished.</summary>
+    internal WirelessScan LastScan { get; private set; } = new([], DateTimeOffset.UtcNow);
 
     private sealed record ConnectedAppleDevice(string ContainerId, string Name, ushort ExpectedModelId);
 
@@ -256,6 +271,18 @@ public sealed partial class WirelessBatteryService : IDisposable
     }
 
     public async Task<IReadOnlyList<WirelessDeviceBattery>> GetDevicesAsync(bool forceUncachedGatt = false)
+    {
+        var devices = await ScanAsync(forceUncachedGatt).ConfigureAwait(false);
+        var now = DateTimeOffset.UtcNow;
+        _history.Record(devices, now);
+        LastScan = new WirelessScan(devices, now);
+        DevicesScanned?.Invoke();
+        return devices;
+    }
+
+    internal BatteryChart GetHistory(WirelessDeviceBattery device, DateTimeOffset nowUtc) => _history.GetChart(device, nowUtc);
+
+    private async Task<IReadOnlyList<WirelessDeviceBattery>> ScanAsync(bool forceUncachedGatt)
     {
         _appleAirPodsReader.EnsureStarted();
 
@@ -514,10 +541,11 @@ public sealed partial class WirelessBatteryService : IDisposable
                     Id: apple.ContainerId,
                     Name: apple.Name,
                     BatteryPercent: reading.PrimaryPercent,
-                    ConnectionType: "Apple BLE",
+                    ConnectionType: AppleBleConnection,
                     Kind: WirelessDeviceKind.Audio,
                     IsWiredOrCharging: reading.IsCharging,
-                    DetailText: string.IsNullOrWhiteSpace(detail) ? null : detail);
+                    DetailText: string.IsNullOrWhiteSpace(detail) ? null : detail,
+                    Parts: reading.GetParts());
             }
         }
         catch
@@ -838,6 +866,7 @@ public sealed partial class WirelessBatteryService : IDisposable
 
     public void Dispose()
     {
+        _history.Flush();
         _appleAirPodsReader.Dispose();
     }
 

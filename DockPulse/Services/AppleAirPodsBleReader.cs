@@ -82,6 +82,28 @@ internal sealed class AppleAirPodsBleReader : IDisposable
             }
         }
 
+        /// <summary>The buds and the case, or null when only one battery is known.</summary>
+        public IReadOnlyList<WirelessBatteryPart>? GetParts()
+        {
+            var parts = new List<WirelessBatteryPart>(3);
+            if (LeftPercent >= 0)
+            {
+                parts.Add(new WirelessBatteryPart("Left", LeftPercent, LeftCharging));
+            }
+
+            if (RightPercent >= 0)
+            {
+                parts.Add(new WirelessBatteryPart("Right", RightPercent, RightCharging));
+            }
+
+            if (CasePercent >= 0)
+            {
+                parts.Add(new WirelessBatteryPart("Case", CasePercent, CaseCharging));
+            }
+
+            return parts.Count > 1 ? parts : null;
+        }
+
         public string FormatDetailText()
         {
             var parts = new List<string>(3);

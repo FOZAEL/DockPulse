@@ -16,7 +16,7 @@ You can turn on any of the bands and leave the rest off. Clicking a band opens i
 
 | Band | What it shows |
 | --- | --- |
-| **Wireless Battery** | Battery levels of connected Bluetooth and BLE devices, AirPods and Beats (left, right and case), Logitech devices on LIGHTSPEED, Bolt or Unifying receivers, and Xbox controllers. Shows the lowest-charge device by default, or pin a device with automatic fallback if it disconnects. |
+| **Wireless Battery** | Battery levels of connected Bluetooth and BLE devices, AirPods and Beats (left, right and case), Logitech devices on LIGHTSPEED, Bolt or Unifying receivers, and Xbox controllers. See every battery as a ring, and the last 24 hours of each device with an estimate of the time left. Shows the lowest-charge device by default, or pin a device with automatic fallback if it disconnects. |
 | **Network Usage** | Data used today (hour by hour) and this month (day by day), in total and for each network adapter. The numbers come from Windows' own data usage records. |
 | **My Location** | The city and country of your public IP, and your network provider, with automatic multi-provider HTTPS fallback. On a VPN it shows where the VPN puts you. |
 | **Football** | Your teams' next match (with kickoff countdown), the live score and minute while they play, and the result at full time, with club crests. Pick teams from the UEFA Champions League, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, MLS and the Saudi Pro League (Ronaldo's Al Nassr and Messi's Inter Miami are one click away). |

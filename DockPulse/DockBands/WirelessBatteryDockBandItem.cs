@@ -14,7 +14,6 @@ namespace DockPulse.DockBands;
 internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposable
 {
     private readonly WirelessBatteryService _service;
-    private readonly WirelessDevicesPage _page;
     private readonly Timer _timer;
     private readonly object _stateLock = new();
     private IReadOnlyList<WirelessDeviceBattery> _lastDevices = [];
@@ -24,7 +23,6 @@ internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposabl
         : base(page)
     {
         _service = service;
-        _page = page;
 
         Title = "--%";
         Subtitle = "Wireless";
@@ -52,7 +50,6 @@ internal sealed partial class WirelessBatteryDockBandItem : ListItem, IDisposabl
                 _lastDevices = devices;
             }
 
-            _page.UpdateDevices(devices);
             ApplyDevices(devices);
         }
         catch
