@@ -7,13 +7,13 @@ namespace DockPulse.Services;
 
 /// <summary>
 /// The Wireless Devices page's cards: a ring for every battery, and the last 24 hours of one device.
-/// Same dark palette and bitmap labels as the other cards.
+/// Same dark palette and bitmap labels as the other cards. <see cref="PcCardRenderer"/> shares its look.
 /// </summary>
 internal static class BatteryCardRenderer
 {
-    private const int Width = 446;
-    private const int Height = 232;
-    private const int Pad = 18;
+    internal const int Width = 446;
+    internal const int Height = 232;
+    internal const int Pad = 18;
 
     private const int RingsPerRow = 5;
     private const int RingRowHeight = 134;
@@ -26,14 +26,15 @@ internal static class BatteryCardRenderer
 
     private static readonly (byte R, byte G, byte B) Card = (28, 32, 40);
     private static readonly (byte R, byte G, byte B) Border = (52, 59, 74);
-    private static readonly (byte R, byte G, byte B) Grid = (44, 50, 64);
-    private static readonly (byte R, byte G, byte B) Axis = (68, 76, 94);
-    private static readonly (byte R, byte G, byte B) TextPrimary = (241, 245, 249);
-    private static readonly (byte R, byte G, byte B) TextSecondary = (156, 168, 188);
-    private static readonly (byte R, byte G, byte B) Line = (56, 189, 248);
-    private static readonly (byte R, byte G, byte B) Green = (52, 211, 153);
-    private static readonly (byte R, byte G, byte B) Amber = (251, 191, 36);
-    private static readonly (byte R, byte G, byte B) Red = (251, 113, 133);
+    internal static readonly (byte R, byte G, byte B) Grid = (44, 50, 64);
+    internal static readonly (byte R, byte G, byte B) Axis = (68, 76, 94);
+    internal static readonly (byte R, byte G, byte B) Track = (36, 41, 52);
+    internal static readonly (byte R, byte G, byte B) TextPrimary = (241, 245, 249);
+    internal static readonly (byte R, byte G, byte B) TextSecondary = (156, 168, 188);
+    internal static readonly (byte R, byte G, byte B) Line = (56, 189, 248);
+    internal static readonly (byte R, byte G, byte B) Green = (52, 211, 153);
+    internal static readonly (byte R, byte G, byte B) Amber = (251, 191, 36);
+    internal static readonly (byte R, byte G, byte B) Red = (251, 113, 133);
 
     private sealed record Ring(string Label, int Percent, bool Charging, string? Glyph);
 
@@ -238,7 +239,7 @@ internal static class BatteryCardRenderer
             : string.Create(inv, $"LOWEST: {lowest.BatteryPercent}%");
     }
 
-    private static string Fit(GdiCanvas c, string text, int size, float width)
+    internal static string Fit(GdiCanvas c, string text, int size, float width)
     {
         if (c.MeasureText(text, size, 400) <= width)
         {
@@ -263,7 +264,7 @@ internal static class BatteryCardRenderer
         }
     }
 
-    private static void DrawBolt(GdiCanvas c, float x, float y, float size, (byte R, byte G, byte B) color) =>
+    internal static void DrawBolt(GdiCanvas c, float x, float y, float size, (byte R, byte G, byte B) color) =>
         c.FillPolygon(
             [
                 (x + (0.15f * size), y - (0.5f * size)),
@@ -281,10 +282,10 @@ internal static class BatteryCardRenderer
     private static void DrawCentered(GdiCanvas c, string text, float cx, int baseline, int size, int weight, (byte R, byte G, byte B) color) =>
         c.DrawTextCentered(text, cx, baseline, size, weight, color.R, color.G, color.B, 1f);
 
-    private static (byte R, byte G, byte B) LevelColor(int percent, bool charging) =>
+    internal static (byte R, byte G, byte B) LevelColor(int percent, bool charging) =>
         charging ? Green : percent <= 20 ? Red : percent <= 40 ? Amber : Green;
 
-    private static GdiCanvas StartCard(int height)
+    internal static GdiCanvas StartCard(int height)
     {
         var c = new GdiCanvas(Width, height);
         c.FillCard(12, Card.R, Card.G, Card.B);

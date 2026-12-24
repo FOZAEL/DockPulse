@@ -372,6 +372,15 @@
         <option value="bt_new">Bluetooth: history just started</option>
         <option value="bt_many">Bluetooth: many devices</option>
         <option value="nodevices">No wireless devices</option>
+        <option value="pcb_battery">PC Battery: on battery, worn</option>
+        <option value="pcb_charging">PC Battery: charging</option>
+        <option value="pcb_old">PC Battery: four years old</option>
+        <option value="pcb_basic">PC Battery: health not reported</option>
+        <option value="pcb_none">PC Battery: none (desktop PC)</option>
+        <option value="disk_full">PC Disks: Windows drive almost full</option>
+        <option value="disk_warning">PC Disks: health warning</option>
+        <option value="disk_hdd">PC Disks: old hard disks, few details</option>
+        <option value="disk_one">PC Disks: one drive, worn SSD</option>
         <option value="notraffic">No network traffic yet</option>
         <option value="folder_missing">Working folder missing</option>
       </select>
@@ -613,6 +622,34 @@ const WIRELESS_SCENARIOS = {
   nodevices: [],
 };
 
+// This PC's battery: capacities in Wh, history = full-charge capacity as Windows keeps it, one point a week, oldest first
+const PC_BATTERY_SCENARIOS = {
+  normal: { pct: 79, plugged: true, watts: 0, minutes: null, design: 90, full: 88.8, cycles: 214,
+    history: [90, 90, 90, 89.8, 89.9, 90, 90, 90, 90, 89.9, 89.8, 89.6, 89.6, 89.5, 88.9, 88.8, 89.3, 89.4, 89.2, 89.1, 89.2, 89.3, 89, 88.8] },
+  pcb_battery: { pct: 54, plugged: false, watts: -18, minutes: 128, design: 90, full: 64, cycles: 812,
+    history: [71, 70.6, 70.8, 70.1, 69.7, 69.4, 69.5, 68.8, 68.4, 68.5, 67.9, 67.2, 67.4, 66.8, 66.5, 66.1, 66.2, 65.7, 65.3, 65.4, 64.9, 64.6, 64.3, 64] },
+  pcb_charging: { pct: 46, plugged: true, watts: 65, minutes: 50, design: 90, full: 88.8, cycles: null, history: [89, 88.8] },
+  pcb_old: { pct: 88, plugged: true, watts: -6, minutes: null, design: 50, full: 27.4, cycles: 1240, history: Array.from({ length: 200 }, (_, i) => 49.6 - 22.2 * (i / 199) ** 1.3) },
+  pcb_basic: { pct: 61, plugged: false, watts: 0, minutes: null, design: null, full: null, cycles: null, history: [] },
+  pcb_none: null,
+};
+// This PC's disks: sizes in GB as File Explorer counts them. ok, temp, life, written (TB), hours and errors are null when a disk doesn't report them
+const SSD_MAIN = { id: 0, name: "WD Black SN850X", size: "2 TB", kind: "SSD", ok: true, temp: 38, life: 97, written: 41.8, hours: 5120, errors: 0 };
+const SSD_SECOND = { id: 1, name: "Samsung 980 PRO", size: "1 TB", kind: "SSD", ok: true, temp: 34, life: 91, written: 96.3, hours: 11240, errors: 0 };
+const PC_DRIVES = [
+  { letter: "C:", label: "Windows", size: 871, free: 331, disk: 0 },
+  { letter: "D:", label: "Games", size: 1006, free: 221, disk: 0 },
+  { letter: "E:", label: "Backup", size: 954, free: 654, disk: 1 },
+];
+const PC_DISK_SCENARIOS = {
+  normal: { drives: PC_DRIVES, disks: [SSD_MAIN, SSD_SECOND] },
+  disk_full: { drives: [{ ...PC_DRIVES[0], free: 34.6 }, PC_DRIVES[1], PC_DRIVES[2]], disks: [SSD_MAIN, SSD_SECOND] },
+  disk_warning: { drives: PC_DRIVES, disks: [SSD_MAIN, { ...SSD_SECOND, ok: false, temp: 71, life: 4, written: 588, hours: 31900, errors: 14 }] },
+  disk_hdd: { drives: [{ letter: "C:", label: "", size: 476, free: 190, disk: 0 }, { letter: "D:", label: "Data", size: 1863, free: 512, disk: 1 }, { letter: "E:", label: "Photos", size: 1863, free: 1204, disk: 2 }],
+    disks: [{ ...SSD_SECOND, id: 0, size: "512 GB" }, { id: 1, name: "Seagate Barracuda", size: "2 TB", kind: "Hard disk", ok: true, temp: 33, life: null, written: null, hours: null, errors: null },
+      { id: 2, name: "WD My Passport", size: "2 TB", kind: "Hard disk", ok: null, temp: null, life: null, written: null, hours: null, errors: null }] },
+  disk_one: { drives: [PC_DRIVES[0]], disks: [{ ...SSD_MAIN, size: "1 TB", life: 8 }] },
+};
 const AI_SCENARIOS = {
   normal: [
     { id: "claude", name: "Claude", plan: "Claude Code CLI • /usage", signedIn: true, shortPct: 38, shortReset: "1h 12m", weekPct: 72, weekReset: "3d 5h", age: "updated 3 min ago", url: "https://claude.ai/settings/usage" },
@@ -895,6 +932,7 @@ const state = {
   ai: { providers: null, refreshOffsetSec: 0, rnd: seeded(99) },
   prayer: { regionId: "kabul", methodId: "karachi", asr: "Hanafi", notifications: true },
   wireless: { pinnedId: null, pinnedName: null },
+  disks: { pinned: null }, // drive letter shown on the Dock, null = the fullest one
   workFolder: { path: "C:\\Dev\\DockPulse" },
   football: { teams: ["man-united", "real-madrid", "al-nassr", "inter-miami"] }, // saved in settings.json football section
   anime: { list: ["one-piece", "solo-leveling", "dandadan"] }, // saved in settings.json anime section
@@ -1119,6 +1157,36 @@ function buildPrayer() {
 }
 
 const devices = () => WIRELESS_SCENARIOS[state.scenario] || WIRELESS_SCENARIOS.normal;
+
+const pcBattery = () => (state.scenario in PC_BATTERY_SCENARIOS ? PC_BATTERY_SCENARIOS[state.scenario] : PC_BATTERY_SCENARIOS.normal);
+const pcDisks = () => PC_DISK_SCENARIOS[state.scenario] || PC_DISK_SCENARIOS.normal;
+
+/* PC Battery: 80% or more of the original capacity is good, below 60% the battery should be replaced */
+function batteryHealth(b) {
+  if (!b.design || !b.full) return null;
+  const pct = Math.min(100, Math.round(b.full / b.design * 100));
+  return { pct, ...(pct >= 80 ? { text: "Good", tone: "ok" } : pct >= 60 ? { text: "Worn", tone: "warn" } : { text: "Replace soon", tone: "danger" }) };
+}
+const wh = v => `${v.toFixed(1)} Wh`;
+const hoursMinutes = m => (m >= 60 ? `${Math.floor(m / 60)}h ${pad2(m % 60)}m` : `${m}m`);
+const timeSpan = months => (months >= 24 ? `${Math.round(months / 12)} years` : `${months} month${months === 1 ? "" : "s"}`);
+const powerText = b => (b.watts > 0 ? `Charging at ${b.watts} W`
+  : b.plugged ? (b.watts < 0 ? `Plugged in, but using ${-b.watts} W of battery` : "Plugged in, not charging")
+    : b.watts < 0 ? `On battery, using ${-b.watts} W` : "On battery");
+const chargeState = b => (b.watts > 0 ? "Charging" : b.plugged ? "Plugged in" : "On battery");
+
+/* PC Disks: three digits like File Explorer (34.6 GB, 331 GB, 1.18 TB) */
+function driveSize(gb) {
+  const [v, unit] = gb >= 1024 ? [gb / 1024, "TB"] : [gb, "GB"];
+  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${unit}`;
+}
+const usedPct = d => Math.round((1 - d.free / d.size) * 100);
+const driveTone = d => (usedPct(d) >= 90 ? "danger" : usedPct(d) >= 75 ? "warn" : "");
+function resolveDrive() {
+  const { drives } = pcDisks();
+  const pinned = drives.find(d => d.letter === state.disks.pinned);
+  return { pinned: Boolean(pinned), active: pinned || [...drives].sort((a, b) => usedPct(b) - usedPct(a))[0] };
+}
 
 function resolveWireless() {
   // Always sort connected devices by lowest battery charge first (discharging before charging on ties)
@@ -1366,6 +1434,8 @@ const PAGES = {
       placeholder: "Search for apps and commands...",
       items: [
         { icon: "", title: "Wireless Device Batteries", subtitle: "Shows lowest wireless battery by default; pin any Bluetooth, AirPods, Logitech, or Xbox device", tags: ["DockPulse"], cmd: { name: "Wireless Devices", ...go("wireless") } },
+        { icon: "\uE7F8", title: "PC Battery", subtitle: "Battery health, capacity history and charge of this PC", tags: ["DockPulse"], cmd: { name: "PC Battery", ...go("pcBattery") } },
+        { icon: "\uEDA2", title: "PC Disks", subtitle: "Free space on your drives, and the health and temperature of your disks", tags: ["DockPulse"], cmd: { name: "PC Disks", ...go("pcDisks") } },
         { icon: logo("network"), title: "Network Usage (Today & This Month)", subtitle: "View network data consumption and usage graphs for today (since midnight) and this month", tags: ["DockPulse"], cmd: { name: "Network Usage", ...go("network") } },
         { icon: "", title: "My Location (Public IP)", subtitle: "City, country and network provider of your current public IP, including when you're on a VPN", tags: ["DockPulse"], cmd: { name: "My Location", ...go("location") } },
         { icon: "", title: "Prayer Times", subtitle: "Countdown to next prayer time with selectable regions, calculation methods, and notifications", tags: ["DockPulse"], cmd: { name: "Prayer Times", ...go("prayer") } },
@@ -1490,6 +1560,104 @@ const PAGES = {
     items.push({ section: w.pinnedMissing ? "Actions" : "", icon: "", title: "Bluetooth & Devices Settings", subtitle: "Open Windows Settings", cmd: uri("Open Bluetooth Settings", "ms-settings:bluetooth") });
     keepDetailsOpen(items);
     return { kind: "list", name: "Wireless Devices", title: "Wireless Device Batteries", icon: "", placeholder: "Filter wireless devices...", showDetails: true, charts, items };
+  },
+
+  pcBattery() {
+    const b = pcBattery();
+    const settings = { icon: "\uE713", title: "Power & Battery Settings", subtitle: "Open Windows Settings", cmd: uri("Open Power & Battery Settings", "ms-settings:powersleep") };
+    const page = { kind: "list", name: "PC Battery", title: "PC Battery", icon: "\uE7F8", placeholder: "Filter battery details..." };
+    if (!b) return { ...page, items: [{ icon: "\uE7F8", title: "No battery found in this PC", subtitle: "This band is for laptops and tablets", cmd: refresh("Refresh Now") }, settings] };
+    const health = batteryHealth(b);
+    const checked = `_Last checked at ${hhmm(state.clock)}_`;
+    const power = powerText(b);
+    const time = b.minutes === null ? "" : b.watts > 0 ? `Full in ${hoursMinutes(b.minutes)}` : `${hoursMinutes(b.minutes)} left`;
+    const charts = {
+      charge: { kind: "charge", pct: b.pct, state: chargeState(b), charging: b.watts > 0, facts: [
+        ["Power", b.watts ? `${Math.abs(b.watts)} W ${b.watts > 0 ? "in" : "out"}` : b.plugged ? "Idle" : "Unknown"],
+        ["Time", time || (b.plugged && b.watts <= 0 ? "Not needed" : "Unknown")],
+        ["In the battery", health ? wh(b.full * b.pct / 100) : "Unknown"]] },
+    };
+    const more = [{ icon: "\uE72C", ...refresh("Refresh Now") }];
+    const open = uri("Open Power & Battery Settings", "ms-settings:powersleep");
+    const items = [
+      { icon: "\uE945", title: "Charge Now", subtitle: power, tags: [{ text: `${b.pct}%`, tone: b.watts > 0 ? "ok" : b.pct <= 20 && !b.plugged ? "danger" : "" }], cmd: open, more,
+        details: { title: "Charge Now", body: `![Charge Now](chart:charge)\n\n**${power}**${time ? `  •  ${time}` : ""}  \n${b.plugged && !b.watts && b.pct < 95 ? "_Your PC may hold the charge here to protect the battery_" : checked}` } },
+    ];
+    if (health) {
+      const months = Math.round((b.history.length - 1) * 7 / 30.4);
+      const since = new Date(nowDate()); since.setDate(since.getDate() - (b.history.length - 1) * 7);
+      const lost = Math.max(0, Math.min(100, Math.round(b.history[0] / b.design * 100)) - health.pct);
+      const hasHistory = b.history.length > 4;
+      charts.health = { kind: "ringFacts", title: "BATTERY HEALTH", subtitle: health.text.toUpperCase(), pct: health.pct, center: `${health.pct}%`, caption: "HEALTH", tone: health.tone,
+        facts: [["Holds now", wh(b.full)], ["When new", wh(b.design)], ...(b.cycles ? [["Charge cycles", b.cycles.toLocaleString("en-US")]] : []), ["Status", health.text, health.tone]] };
+      charts.capacity = { kind: "capacity", history: b.history.map(v => Math.min(100, v / b.design * 100)), since, pct: health.pct, tone: health.tone,
+        left: hasHistory ? (lost ? `LOST ${lost}% IN ${timeSpan(months)}` : `NO LOSS IN ${timeSpan(months)}`).toUpperCase() : "WINDOWS ADDS A POINT EVERY WEEK" };
+      items.unshift(
+        { icon: "\uE95E", title: "Battery Health", subtitle: `Holds ${b.full.toFixed(1)} of ${wh(b.design)}`, tags: [`${health.pct}%`, { text: health.text, tone: health.tone }], cmd: open, more,
+          details: { title: "Battery Health", body: `![Battery Health](chart:health)\n\nYour battery holds **${health.pct}%** of what it held when it was new.  \n${checked}` } },
+        { icon: "\uE9D2", title: "Capacity History", subtitle: `Since ${since.toLocaleDateString("en-US", { month: "short", year: "numeric" })}`, tags: [!hasHistory ? "Just started" : lost ? `Lost ${lost}%` : "No loss"], cmd: open, more,
+          details: { title: "Capacity History", body: `![Capacity History](chart:capacity)\n\nHow much a full charge holds, compared with a new battery.  \n_From the battery report Windows keeps_` } });
+    } else {
+      items.push({ icon: "\uE95E", title: "Battery Health", subtitle: "This battery doesn't report its health", cmd: open, more });
+    }
+    items.push({ icon: "\uE72C", title: "Refresh Battery Details", subtitle: "Read the battery again now", cmd: refresh("Refresh Now") }, settings);
+    keepDetailsOpen(items);
+    return { ...page, showDetails: true, charts, items };
+  },
+
+  pcDisks() {
+    const { drives, disks } = pcDisks();
+    const dock = resolveDrive();
+    const checked = `_Last checked at ${hhmm(state.clock)}_`;
+    const free = drives.reduce((n, d) => n + d.free, 0), size = drives.reduce((n, d) => n + d.size, 0);
+    const charts = { all: { kind: "drives", drives, free, size } };
+    const unpin = () => { state.disks.pinned = null; toast("Unpinned • Dock shows the fullest drive"); };
+    const again = { icon: "\uE72C", ...refresh("Refresh Now") };
+    const storage = { icon: "\uE713", ...uri("Open Storage Settings", "ms-settings:storagesense") };
+    const items = [{
+      icon: "\uEDA2", title: "All Drives", subtitle: `${driveSize(free)} free of ${driveSize(size)}`, tags: [`${drives.length} drive${drives.length === 1 ? "" : "s"}`], cmd: refresh("Refresh Now"),
+      details: { title: "All Drives", body: `![All Drives](chart:all)\n\n**Shown on the Dock:** ${dock.active.letter} (${dock.pinned ? "pinned" : "fullest"})  \n${checked}` },
+    }];
+    for (const d of drives) {
+      const disk = disks.find(x => x.id === d.disk), pct = usedPct(d), tone = driveTone(d), name = d.label ? `${d.letter} ${d.label}` : d.letter;
+      const isPinned = dock.pinned && dock.active === d;
+      const tags = [{ text: `${pct}% used`, tone }];
+      if (dock.active === d) tags.push({ text: isPinned ? "Pinned in Dock" : "In Dock", tone: "accent" });
+      charts["drive-" + d.letter[0]] = { kind: "ringFacts", title: `DRIVE ${d.letter}`, subtitle: d.label.toUpperCase(), pct, center: `${pct}%`, caption: "USED", tone: tone || "accent",
+        facts: [["Free", driveSize(d.free), tone], ["Used", driveSize(d.size - d.free)], ["Size", driveSize(d.size)], ["Disk", disk.name]] };
+      items.push({
+        icon: "\uE8B7", title: name, subtitle: `${driveSize(d.free)} free of ${driveSize(d.size)}`, tags,
+        details: { title: name, body: `![Drive ${d.letter}](chart:drive-${d.letter[0]})\n\n**Free:** ${driveSize(d.free)} of ${driveSize(d.size)}  \n${checked}` },
+        cmd: isPinned ? { name: "Unpin (Show Fullest)", run: unpin } : { name: "Pin to Dock", run: () => { state.disks.pinned = d.letter; toast(`Pinned ${d.letter} to Dock`); } },
+        more: [{ icon: "\uE838", name: "Open in File Explorer", run: () => toast(`Would open ${d.letter}\\ in File Explorer`) }, storage, again],
+      });
+    }
+    for (const x of disks) {
+      const on = drives.filter(d => d.disk === x.id).map(d => d.letter).join(", ");
+      const status = x.ok === null ? { text: "Not reported", tone: "" } : x.ok ? { text: "Healthy", tone: "ok" } : { text: "Warning", tone: "danger" };
+      const worn = x.ok && x.life !== null && x.life <= 10;
+      const tags = [status];
+      if (x.temp !== null) tags.unshift({ text: `${x.temp} °C`, tone: x.temp >= 70 ? "danger" : x.temp >= 60 ? "warn" : "" });
+      const facts = [["Health", status.text, status.tone]];
+      if (x.temp !== null) facts.push(["Temperature", `${x.temp} °C`, x.temp >= 70 ? "danger" : x.temp >= 60 ? "warn" : ""]);
+      if (x.written !== null) facts.push(["Data written", `${x.written} TB`]);
+      if (x.hours !== null) facts.push(["Powered on", `${x.hours.toLocaleString("en-US")} hours`]);
+      if (x.errors !== null && x.errors > 0) facts.push(["Errors", String(x.errors), "danger"]);
+      if (facts.length < 3) facts.push(["Type", x.kind], ["Size", x.size]);
+      charts["disk" + x.id] = { kind: "ringFacts", title: "DISK HEALTH", subtitle: `${x.name} ${x.size}`.toUpperCase(), pct: x.life ?? 100, center: x.life !== null ? `${x.life}%` : x.ok === null ? "?" : x.ok ? "OK" : "!", caption: x.life === null ? "HEALTH" : "LIFE LEFT", tone: worn ? "warn" : status.tone, facts };
+      const note = x.ok === null ? "_This disk doesn't report its health_" : !x.ok ? "**Back up your files soon.** This disk reports a problem."
+        : x.life === null ? `_This disk only reports ${x.temp === null ? "whether it is healthy" : "its health and temperature"}_` : `**Life left:** ${x.life}%, from the wear the disk reports`;
+      items.push({
+        icon: "\uE9D9", title: `${x.name} ${x.size}`, subtitle: `${x.kind} • ${on}`, tags,
+        details: { title: `${x.name} ${x.size}`, body: `![Disk Health](chart:disk${x.id})\n\n${note}  \n${checked}` },
+        cmd: uri("Open Disks & Volumes", "ms-settings:disksandvolumes"), more: [again],
+      });
+    }
+    items.push(
+      { icon: "\uE72C", title: "Refresh Disk Details", subtitle: "Read all disks again now", cmd: refresh("Refresh Now") },
+      { icon: "\uE713", title: "Storage Settings", subtitle: "Open Windows Settings", cmd: uri("Open Storage Settings", "ms-settings:storagesense") });
+    keepDetailsOpen(items);
+    return { kind: "list", name: "PC Disks", title: "PC Disks", icon: "\uEDA2", placeholder: "Filter drives and disks...", showDetails: true, charts, items };
   },
 
   network() {
@@ -2669,6 +2837,8 @@ function dockBands() {
 
   return [
     { label: "Wireless Battery", page: "wireless", ...wireless, more: wirelessMore },
+    pcBatteryBand(),
+    pcDisksBand(),
     { label: "Network Usage", page: "network", icon: logo("network"), title: formatBytes(net.totalToday), subtitle: `Mo ${formatBytes(net.totalMonth)}`, more: [
       { icon: "", ...refresh("Refresh Network Usage") },
       { icon: "", ...uri("Data Usage Settings", "ms-settings:datausage") },
@@ -2714,6 +2884,31 @@ function dockBands() {
     },
     wfBand(),
   ];
+}
+
+/* PC Battery band: health first, then the charge */
+function pcBatteryBand() {
+  const b = pcBattery();
+  const more = [{ icon: "\uE72C", ...refresh("Refresh Battery Details") }, { icon: "\uE713", ...uri("Power & Battery Settings", "ms-settings:powersleep") }];
+  const band = { label: "PC Battery", page: "pcBattery", icon: "\uE7F8", more };
+  if (!b) return { ...band, title: "No battery", subtitle: "PC Battery" };
+  const detail = !b.plugged && b.minutes !== null ? `${hoursMinutes(b.minutes)} left` : chargeState(b);
+  const health = batteryHealth(b);
+  return health ? { ...band, title: `${health.pct}% health`, subtitle: `${b.pct}% • ${detail}` } : { ...band, title: `${b.pct}%`, subtitle: detail };
+}
+
+/* PC Disks band: a disk problem first, then the pinned or fullest drive */
+function pcDisksBand() {
+  const { active, pinned } = resolveDrive();
+  const more = [
+    ...(pinned ? [{ icon: "\uE77A", name: "Auto: Show Fullest Drive", run: () => { state.disks.pinned = null; toast("Unpinned • Dock shows the fullest drive"); } }] : []),
+    { icon: "\uE838", name: `Open ${active.letter} in File Explorer`, run: () => toast(`Would open ${active.letter}\\ in File Explorer`) },
+    { icon: "\uE72C", ...refresh("Refresh Disk Details") },
+    { icon: "\uE713", ...uri("Storage Settings", "ms-settings:storagesense") },
+  ];
+  const bad = pcDisks().disks.find(x => x.ok === false);
+  if (bad) return { label: "PC Disks", page: "pcDisks", icon: "\uE7BA", title: "Disk warning", subtitle: bad.name, more };
+  return { label: "PC Disks", page: "pcDisks", icon: "\uEDA2", title: `${driveSize(active.free)} free`, subtitle: `${active.letter} • ${usedPct(active)}% used`, more };
 }
 
 /* Football band (DockBands/FootballDockBandItem.cs): live match, then a recent result, then the next match */
@@ -3754,6 +3949,100 @@ function drawBatteryRingsCard(cv, spec) {
   });
 }
 
+/* PC Battery and PC Disks cards */
+const TONES = { ok: [52, 211, 153], warn: [251, 191, 36], danger: [251, 113, 133], accent: [56, 189, 248] };
+/* A big ring on the left, up to five facts on the right */
+function drawRingFactsCard(cv, spec) {
+  const w = 446, h = 232;
+  const { c, P, text } = startBatteryCard(cv, w, h);
+  text(spec.title, 18, 14, FONT2, rgb(P.text1));
+  text(spec.subtitle, 18, 34, FONT1, rgb(P.text2));
+  const cx = 94, cy = 136, r = 60, tone = TONES[spec.tone] || P.axis;
+  c.lineWidth = 12; c.lineCap = "round";
+  c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.strokeStyle = rgb(P.grid); c.stroke();
+  c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(1, spec.pct) / 100); c.strokeStyle = rgb(tone); c.stroke();
+  c.lineWidth = 1; c.lineCap = "butt";
+  text(spec.center, cx, cy - 7, `700 30px ${UI_FONT}`, rgb(P.text1), "center", "middle");
+  text(spec.caption, cx, cy + 16, FONT1, rgb(P.text2), "center");
+  const x0 = 190, x1 = w - 18, step = Math.min(38, 152 / spec.facts.length), top = cy - step * spec.facts.length / 2;
+  spec.facts.forEach(([label, value, tone], i) => {
+    const y = top + step * (i + 0.5);
+    if (i) { c.fillStyle = rgb(P.grid); c.fillRect(x0, Math.round(y - step / 2), x1 - x0, 1); }
+    text(label, x0, y, `13px ${UI_FONT}`, rgb(P.text2), "left", "middle");
+    text(value, x1, y, `600 14px ${UI_FONT}`, tone ? rgb(TONES[tone]) : rgb(P.text1), "right", "middle");
+  });
+}
+/* Full-charge capacity over the months, as a share of a new battery */
+function drawCapacityCard(cv, spec) {
+  const w = 446, h = 232, n = spec.history.length;
+  const { c, P, text } = startBatteryCard(cv, w, h);
+  text("CAPACITY HISTORY", 18, 14, FONT2, rgb(P.text1));
+  text("FULL CHARGE COMPARED WITH NEW", 18, 34, FONT1, rgb(P.text2));
+  text(`${spec.pct}%`, w - 18, 14, `700 24px ${UI_FONT}`, rgb(TONES[spec.tone]), "right");
+  const X = 52, W = 376, Y = 62, H = 104;
+  const low = Math.max(0, Math.min(80, Math.floor((Math.min(...spec.history) - 5) / 20) * 20));
+  const px = i => X + W * (n > 1 ? i / (n - 1) : 1), py = v => Y + H * (100 - v) / (100 - low);
+  for (const v of [100, (100 + low) / 2, low]) {
+    text(`${v}%`, 44, py(v), FONT1, rgb(P.text2), "right", "middle");
+    c.setLineDash(v === low ? [] : [3, 3]); c.strokeStyle = rgb(v === low ? P.axis : P.grid);
+    c.beginPath(); c.moveTo(X, py(v) + 0.5); c.lineTo(X + W, py(v) + 0.5); c.stroke();
+  }
+  c.setLineDash([]);
+  if (n > 4) {
+    const fill = c.createLinearGradient(0, Y, 0, Y + H);
+    fill.addColorStop(0, "rgba(56, 189, 248, 0.45)"); fill.addColorStop(1, "rgba(56, 189, 248, 0.03)");
+    c.beginPath(); c.moveTo(X, Y + H); spec.history.forEach((v, i) => c.lineTo(px(i), py(v))); c.lineTo(X + W, Y + H); c.closePath(); c.fillStyle = fill; c.fill();
+    c.lineJoin = "round"; c.lineWidth = 2.5; c.strokeStyle = rgb(P.down);
+    c.beginPath(); spec.history.forEach((v, i) => c[i ? "lineTo" : "moveTo"](px(i), py(v))); c.stroke(); c.lineWidth = 1;
+    // A label where each month starts, or each year when there is more than one
+    const from = spec.since, end = new Date(from); end.setDate(end.getDate() + (n - 1) * 7);
+    const years = end - from > 366 * 864e5;
+    const at = new Date(from.getFullYear(), years ? 12 : from.getMonth() + 1, 1);
+    for (let lastX = -100; at < end; years ? at.setFullYear(at.getFullYear() + 1) : at.setMonth(at.getMonth() + 1)) {
+      const x = X + W * (at - from) / (end - from);
+      if (x < X + 8 || x > X + W - 40 || x - lastX < 40) continue;
+      text(years ? String(at.getFullYear()) : at.toLocaleDateString("en-US", { month: "short" }).toUpperCase(), x, Y + H + 8, FONT1, rgb(P.text2), "center");
+      lastX = x;
+    }
+  }
+  text("NOW", X + W, Y + H + 8, FONT1, rgb(P.text2), "right");
+  c.beginPath(); c.arc(X + W, py(spec.history[n - 1]), 4.5, 0, Math.PI * 2); c.fillStyle = "#ffffff"; c.fill();
+  text(spec.left, 18, 206, FONT1, rgb(P.text2));
+}
+/* A drawn battery with three facts underneath */
+function drawChargeCard(cv, spec) {
+  const w = 446, h = 232;
+  const { c, P, text } = startBatteryCard(cv, w, h);
+  text("CHARGE NOW", 18, 14, FONT2, rgb(P.text1));
+  text(spec.state.toUpperCase(), 18, 34, FONT1, rgb(P.text2));
+  const x = 18, y = 62, bw = 398, bh = 76, color = batteryColor(spec.pct, spec.charging);
+  c.beginPath(); c.roundRect(x + 1.5, y + 1.5, bw - 3, bh - 3, 14); c.lineWidth = 3; c.strokeStyle = rgb(P.axis); c.stroke(); c.lineWidth = 1;
+  c.beginPath(); c.roundRect(x + bw + 3, y + bh / 2 - 13, 7, 26, 3); c.fillStyle = rgb(P.axis); c.fill();
+  c.beginPath(); c.roundRect(x + 7, y + 7, Math.max(16, (bw - 14) * spec.pct / 100), bh - 14, 9); c.fillStyle = `rgba(${color}, 0.55)`; c.fill();
+  text(`${spec.pct}%`, x + bw / 2, y + bh / 2 + 1, `700 32px ${UI_FONT}`, rgb(P.text1), "center", "middle");
+  if (spec.charging) drawBolt(c, x + bw / 2 + 52, y + bh / 2, 26, rgb(P.text1));
+  spec.facts.forEach(([label, value], i) => {
+    const fx = 18 + i * 140;
+    text(label, fx, 162, `12px ${UI_FONT}`, rgb(P.text2));
+    text(value, fx, 181, `600 17px ${UI_FONT}`, rgb(P.text1));
+  });
+}
+/* One bar per drive */
+function drawDrivesCard(cv, spec) {
+  const w = 446, step = 52, h = Math.max(232, 72 + spec.drives.length * step);
+  const { c, P, text } = startBatteryCard(cv, w, h);
+  text("ALL DRIVES", 18, 14, FONT2, rgb(P.text1));
+  text(`${driveSize(spec.free)} FREE OF ${driveSize(spec.size)}`, 18, 34, FONT1, rgb(P.text2));
+  spec.drives.forEach((d, i) => {
+    const y = 66 + i * step, pct = usedPct(d), color = TONES[driveTone(d) || "accent"];
+    text(d.letter, 18, y, `700 14px ${UI_FONT}`, rgb(P.text1));
+    text(d.label, 42, y + 1, `13px ${UI_FONT}`, rgb(P.text2));
+    text(`${driveSize(d.free)} free`, w - 18, y, `600 14px ${UI_FONT}`, rgb(P.text1), "right");
+    c.beginPath(); c.roundRect(18, y + 22, w - 36, 11, 5.5); c.fillStyle = rgb(P.trackElapsed); c.fill();
+    c.beginPath(); c.roundRect(18, y + 22, Math.max(11, (w - 36) * pct / 100), 11, 5.5); c.fillStyle = rgb(color); c.fill();
+  });
+}
+
 /* How fast the battery drains since it was last charged. Only time in which the device was on counts, and only what it
    used in that time. The app also skips the first level of a device that reports in big steps. */
 function batteryEstimate(d) {
@@ -4593,6 +4882,10 @@ function fillDetails(det, details) {
         else if (spec.kind === "aiBars") drawAiUsageCard(cv, spec);
         else if (spec.kind === "aiCompare") drawAiCompareCard(cv, spec);
         else if (spec.kind === "btRings") drawBatteryRingsCard(cv, spec);
+        else if (spec.kind === "ringFacts") drawRingFactsCard(cv, spec);
+        else if (spec.kind === "capacity") drawCapacityCard(cv, spec);
+        else if (spec.kind === "charge") drawChargeCard(cv, spec);
+        else if (spec.kind === "drives") drawDrivesCard(cv, spec);
         else if (spec.kind === "btHistory") drawBatteryHistoryCard(cv, spec);
         else if (spec.kind === "netLive") {
           cv.setAttribute("data-live", "net");
@@ -4806,6 +5099,11 @@ $("scenario").addEventListener("change", e => {
     state.stack = ["home", "prayer"];
   } else if (state.scenario === "ai_limit" || state.scenario === "ai_nosignin" || state.scenario === "ai_dock_antigravity") {
     state.stack = ["home", "aiUsage"];
+  } else if (state.scenario.startsWith("pcb_")) {
+    state.stack = ["home", "pcBattery"];
+  } else if (state.scenario.startsWith("disk_")) {
+    state.disks.pinned = null;
+    state.stack = ["home", "pcDisks"];
   } else if (state.scenario === "bt_new" || state.scenario === "bt_many") {
     state.stack = ["home", "wireless"];
   } else if (state.scenario === "bt_fallback") {

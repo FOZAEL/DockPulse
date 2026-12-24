@@ -9,7 +9,7 @@ namespace DockPulse.Helpers;
 /// <summary>
 /// Thread-safe store for all DockPulse settings and user lists in a single <c>%USERPROFILE%\.dockpulse\settings.json</c> file,
 /// with one top-level object section per band (<c>aiUsage</c>, <c>anime</c>, <c>calendar</c>, <c>football</c>,
-/// <c>pomodoro</c>, <c>prayer</c>, <c>today</c>, <c>wireless</c>, <c>workingFolder</c>).
+/// <c>pcDisks</c>, <c>pomodoro</c>, <c>prayer</c>, <c>today</c>, <c>wireless</c>, <c>workingFolder</c>).
 /// Stored outside the MSIX package container so uninstalling or reinstalling preserves user data.
 /// Uses <see cref="JsonNode"/> exclusively so it stays AOT and trim safe.
 /// </summary>

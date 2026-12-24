@@ -10,6 +10,8 @@ namespace DockPulse;
 public partial class DockPulseCommandsProvider : CommandProvider
 {
     private readonly WirelessBatteryService _wirelessService;
+    private readonly PcBatteryService _pcBatteryService;
+    private readonly PcDiskService _pcDiskService;
     private readonly NetworkUsageService _networkService;
     private readonly LocationService _locationService;
     private readonly CalendarService _calendarService;
@@ -25,6 +27,10 @@ public partial class DockPulseCommandsProvider : CommandProvider
     // narrower, so its Prayer and Calendar cards differ, and its details pane has another size.
     private readonly WirelessDevicesPage _wirelessPage;
     private readonly WirelessDevicesPage _wirelessDockPage;
+    private readonly PcBatteryPage _pcBatteryPage;
+    private readonly PcBatteryPage _pcBatteryDockPage;
+    private readonly PcDisksPage _pcDisksPage;
+    private readonly PcDisksPage _pcDisksDockPage;
     private readonly NetworkDashboardPage _networkDashboardPage;
     private readonly NetworkUsagePage _networkPage;
     private readonly NetworkUsagePage _networkDockPage;
@@ -55,6 +61,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
     private readonly PomodoroPage _pomodoroPage;
 
     private readonly WirelessBatteryDockBandItem _wirelessDockItem;
+    private readonly PcBatteryDockBandItem _pcBatteryDockItem;
+    private readonly PcDisksDockBandItem _pcDisksDockItem;
     private readonly NetworkUsageDockBandItem _networkDockItem;
     private readonly LocationDockBandItem _locationDockItem;
     private readonly CalendarDockBandItem _calendarDockItem;
@@ -81,6 +89,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
         Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
 
         _wirelessService = new WirelessBatteryService();
+        _pcBatteryService = new PcBatteryService();
+        _pcDiskService = new PcDiskService();
         _networkService = new NetworkUsageService();
         _locationService = new LocationService();
         _calendarService = new CalendarService();
@@ -94,6 +104,10 @@ public partial class DockPulseCommandsProvider : CommandProvider
 
         _wirelessPage = new WirelessDevicesPage(_wirelessService, inDock: false);
         _wirelessDockPage = new WirelessDevicesPage(_wirelessService, inDock: true);
+        _pcBatteryPage = new PcBatteryPage(_pcBatteryService, inDock: false);
+        _pcBatteryDockPage = new PcBatteryPage(_pcBatteryService, inDock: true);
+        _pcDisksPage = new PcDisksPage(_pcDiskService, inDock: false);
+        _pcDisksDockPage = new PcDisksPage(_pcDiskService, inDock: true);
         _networkDashboardPage = new NetworkDashboardPage();
         _networkPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: false);
         _networkDockPage = new NetworkUsagePage(_networkService, _networkDashboardPage, inDock: true);
@@ -128,6 +142,8 @@ public partial class DockPulseCommandsProvider : CommandProvider
         _pomodoroPage = new PomodoroPage(_pomodoroService, _pomodoroStatsPage, _pomodoroSettingsPage);
 
         _wirelessDockItem = new WirelessBatteryDockBandItem(_wirelessService, _wirelessDockPage);
+        _pcBatteryDockItem = new PcBatteryDockBandItem(_pcBatteryService, _pcBatteryDockPage);
+        _pcDisksDockItem = new PcDisksDockBandItem(_pcDiskService, _pcDisksDockPage);
         _networkDockItem = new NetworkUsageDockBandItem(_networkService, _networkDockPage, _networkPage, _networkDashboardPage);
         _locationDockItem = new LocationDockBandItem(_locationService, _locationPage);
         _calendarDockItem = new CalendarDockBandItem(_calendarService, _calendarDockPage, _calendarSettingsPage);
@@ -162,6 +178,18 @@ public partial class DockPulseCommandsProvider : CommandProvider
                 Title = "Wireless Device Batteries",
                 Subtitle = "Shows lowest wireless battery by default; pin any Bluetooth, AirPods, Logitech, or Xbox device",
                 Icon = new IconInfo("\uE702"),
+            },
+            new CommandItem(_pcBatteryPage)
+            {
+                Title = "PC Battery",
+                Subtitle = "Battery health, capacity history and charge of this PC",
+                Icon = new IconInfo("\uE7F8"),
+            },
+            new CommandItem(_pcDisksPage)
+            {
+                Title = "PC Disks",
+                Subtitle = "Free space on your drives, and the health and temperature of your disks",
+                Icon = new IconInfo("\uEDA2"),
             },
             new CommandItem(_networkPage)
             {
@@ -231,6 +259,14 @@ public partial class DockPulseCommandsProvider : CommandProvider
                 [_wirelessDockItem],
                 "com.dockpulse.band.wireless",
                 "Wireless Battery"),
+            new WrappedDockItem(
+                [_pcBatteryDockItem],
+                "com.dockpulse.band.pcbattery",
+                "PC Battery"),
+            new WrappedDockItem(
+                [_pcDisksDockItem],
+                "com.dockpulse.band.pcdisks",
+                "PC Disks"),
             new WrappedDockItem(
                 [_networkDockItem],
                 "com.dockpulse.band.network",
@@ -442,6 +478,12 @@ public partial class DockPulseCommandsProvider : CommandProvider
     internal void DisposeResources()
     {
         _wirelessDockItem.Dispose();
+        _pcBatteryDockItem.Dispose();
+        _pcBatteryPage.Dispose();
+        _pcBatteryDockPage.Dispose();
+        _pcDisksDockItem.Dispose();
+        _pcDisksPage.Dispose();
+        _pcDisksDockPage.Dispose();
         _networkDockItem.Dispose();
         _networkPage.Dispose();
         _networkDockPage.Dispose();

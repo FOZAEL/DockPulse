@@ -1,6 +1,6 @@
 # DockPulse
 
-DockPulse adds eleven small bands to the [PowerToys Command Palette](https://learn.microsoft.com/windows/powertoys/command-palette/overview) Dock. They show your mouse and headphone batteries, how much data you've used today, how much of your Claude or Codex limit is left, the next prayer time, upcoming football matches and anime episodes, and a few other things you'd otherwise open an app to check.
+DockPulse adds thirteen small bands to the [PowerToys Command Palette](https://learn.microsoft.com/windows/powertoys/command-palette/overview) Dock. They show your mouse and headphone batteries, the health of your laptop's battery, how full your drives are, how much data you've used today, how much of your Claude or Codex limit is left, the next prayer time, upcoming football matches and anime episodes, and a few other things you'd otherwise open an app to check.
 
 [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9NNZWHMWTZ86) or install it with winget:
 
@@ -17,6 +17,8 @@ You can turn on any of the bands and leave the rest off. Clicking a band opens i
 | Band | What it shows |
 | --- | --- |
 | **Wireless Battery** | Battery levels of connected Bluetooth and BLE devices, AirPods and Beats (left, right and case), Logitech devices on LIGHTSPEED, Bolt or Unifying receivers, and Xbox controllers. See every battery as a ring, and the last 24 hours of each device with an estimate of the time left. Shows the lowest-charge device by default, or pin a device with automatic fallback if it disconnects. |
+| **PC Battery** | How much of its original capacity your laptop's battery still has, how that changed over the months (from the battery report Windows keeps), and the charge, power and time left right now. |
+| **PC Disks** | Free space on your fullest drive, or on one you pin. Its page shows every drive, and the health, temperature, life left and data written of each disk, as far as the disk reports them. The Dock warns you when a disk reports a problem. |
 | **Network Usage** | Data used today (hour by hour) and this month (day by day), in total and for each network adapter. The numbers come from Windows' own data usage records. |
 | **My Location** | The city and country of your public IP, and your network provider, with automatic multi-provider HTTPS fallback. On a VPN it shows where the VPN puts you. |
 | **Football** | Your teams' next match (with kickoff countdown), the live score and minute while they play, and the result at full time, with club crests. Pick teams from the UEFA Champions League, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, MLS and the Saudi Pro League (Ronaldo's Al Nassr and Messi's Inter Miami are one click away). |
@@ -83,7 +85,7 @@ Every push to GitHub also builds the MSIX packages in [GitHub Actions](.github/w
 DockPulse/
   DockBands/   one file per Dock band
   Pages/       the Command Palette pages behind each band
-  Services/    the code that reads batteries, network usage, AI limits, prayer times
+  Services/    the code that reads batteries, disks, network usage, AI limits, prayer times
   Commands/    small reusable commands
 ui-preview/    a no-build HTML mock of every band and page, with fake data
 ```
